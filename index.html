@@ -2,1119 +2,768 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chiến Tranh & Hòa Bình | War & Peace</title>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700;900&family=Cinzel:wght@400;600;700&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
-
-<!-- Firebase SDKs -->
-<script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
-    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-  import { getDatabase, ref, set, get, update, onValue, push, serverTimestamp, remove }
-    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
-  import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics.js";
-
-  const firebaseConfig = {
-    apiKey: "AIzaSyCDQsJ_NrGK5ouRLS7vFr55OBZQ0nKhHSk",
-    authDomain: "vietnam-life-game.firebaseapp.com",
-    databaseURL: "https://vietnam-life-game-default-rtdb.asia-southeast1.firebasedatabase.app",
-    projectId: "vietnam-life-game",
-    storageBucket: "vietnam-life-game.firebasestorage.app",
-    messagingSenderId: "134954120781",
-    appId: "1:134954120781:web:d7f762adb80bfce3140e04",
-    measurementId: "G-39VPPE1F9T"
-  };
-
-  const app = initializeApp(firebaseConfig);
-  const analytics = getAnalytics(app);
-  const auth = getAuth(app);
-  const db = getDatabase(app);
-  const provider = new GoogleAuthProvider();
-
-  // ─── GAME CONFIG ────────────────────────────────────────────────────────────
-  const CIV = {
-    dragon: { id:'dragon', name:'Rồng Quốc 🐉', desc:'Sát thương +10%', color:'#e63946', bonus:{dmg:0.10} },
-    fairy:  { id:'fairy',  name:'Tiên Quốc 🧚', desc:'Farm nhanh +20%', color:'#06d6a0', bonus:{farm:0.20} },
-    viet:   { id:'viet',   name:'Việt Quốc 🌿', desc:'DMG+5% | Farm+10% | Xây+5%', color:'#ffd60a', bonus:{dmg:0.05,farm:0.10,build:0.05} },
-    usa:    { id:'usa',    name:'Mỹ Quốc 🦅', desc:'Phản đòn 15% khi bị tấn công', color:'#4361ee', bonus:{counter:0.15} }
-  };
-
-  const RESOURCES = ['oil','wood','gold','iron','aluminum','uranium','electricity'];
-  const RES_ICON = {oil:'🛢️',wood:'🪵',gold:'💰',iron:'⚙️',aluminum:'🔩',uranium:'☢️',electricity:'⚡'};
-  const RES_NAME = {oil:'Dầu mỏ',wood:'Gỗ',gold:'Vàng',iron:'Sắt',aluminum:'Nhôm',uranium:'Uranium',electricity:'Điện'};
-
-  const BUILDINGS = [
-    {id:'farm_oil',    name:'Giếng Dầu',      icon:'🛢️', cost:{iron:50,aluminum:30}, produces:{oil:2},      time:10, category:'farm'},
-    {id:'farm_wood',   name:'Xưởng Gỗ',       icon:'🪵', cost:{gold:40},             produces:{wood:3},     time:8,  category:'farm'},
-    {id:'farm_gold',   name:'Mỏ Vàng',        icon:'💰', cost:{iron:80},             produces:{gold:1},     time:15, category:'farm'},
-    {id:'farm_iron',   name:'Lò Luyện Sắt',   icon:'⚙️', cost:{wood:60,gold:20},     produces:{iron:2},     time:12, category:'farm'},
-    {id:'farm_alum',   name:'Nhà máy Nhôm',   icon:'🔩', cost:{iron:100,oil:50},     produces:{aluminum:1}, time:20, category:'farm'},
-    {id:'farm_ura',    name:'Lò Phản Ứng',    icon:'☢️', cost:{iron:200,aluminum:100,gold:150}, produces:{uranium:0.5}, time:60, category:'farm'},
-    {id:'farm_elec',   name:'Nhà máy Điện',   icon:'⚡', cost:{iron:80,oil:60},      produces:{electricity:3}, time:15, category:'farm'},
-    {id:'housing',     name:'Khu Dân Cư',     icon:'🏘️', cost:{wood:100,gold:50},    pop:200,               time:20, category:'pop'},
-    {id:'school',      name:'Trường Học',     icon:'🏫', cost:{wood:80,gold:60},     edu:5,                 time:25, category:'edu'},
-    {id:'university',  name:'Đại Học',        icon:'🎓', cost:{wood:200,gold:200,iron:100}, edu:20,         time:60, category:'edu'},
-    {id:'research',    name:'Viện Nghiên Cứu',icon:'🔬', cost:{gold:300,aluminum:100,electricity:50}, tech:10, time:90, category:'tech'},
-    {id:'barracks',    name:'Doanh Trại',     icon:'⚔️', cost:{wood:100,iron:80},    troop:50,              time:30, category:'mil'},
-    {id:'factory',     name:'Xưởng Vũ Khí',  icon:'🏭', cost:{iron:200,aluminum:150,oil:100}, dmgBonus:0.05, time:45, category:'mil'},
-    {id:'wall',        name:'Tường Thành',    icon:'🧱', cost:{iron:150,wood:100},   defBonus:0.10,         time:30, category:'mil'},
-    {id:'missile',     name:'Bệ Phóng Tên Lửa',icon:'🚀',cost:{iron:300,aluminum:200,uranium:50}, dmgBonus:0.15, time:120, category:'mil'},
-  ];
-
-  const FARM_ZONES = {
-    vn1: [
-      {id:'fz_oil_1',  name:'Mỏ Dầu Biển Đông',  res:'oil',       rate:5,  icon:'🛢️'},
-      {id:'fz_wood_1', name:'Rừng Trường Sơn',    res:'wood',      rate:8,  icon:'🪵'},
-      {id:'fz_gold_1', name:'Mỏ Vàng Tây Bắc',   res:'gold',      rate:3,  icon:'💰'},
-      {id:'fz_iron_1', name:'Mỏ Sắt Thái Nguyên', res:'iron',     rate:6,  icon:'⚙️'},
-    ],
-    vn2: [
-      {id:'fz_alum_1', name:'Mỏ Nhôm Tây Nguyên', res:'aluminum', rate:4,  icon:'🔩'},
-      {id:'fz_ura_1',  name:'Khu Hạt Nhân Bí Mật',res:'uranium',  rate:1,  icon:'☢️'},
-      {id:'fz_elec_1', name:'Đập Thủy Điện',       res:'electricity',rate:7,icon:'⚡'},
-      {id:'fz_gold_2', name:'Mỏ Vàng Mekong',      res:'gold',    rate:2,  icon:'💰'},
-    ]
-  };
-
-  // ─── GAME STATE ─────────────────────────────────────────────────────────────
-  let currentUser = null;
-  let playerData = null;
-  let currentServer = 'vn1';
-  let gameLoop = null;
-  let listeners = [];
-
-  function defaultPlayerData(user, civId) {
-    const civ = CIV[civId];
-    return {
-      uid: user.uid,
-      name: user.displayName || user.email.split('@')[0],
-      email: user.email,
-      photo: user.photoURL || '',
-      civ: civId,
-      server: 'vn1',
-      resources: {oil:500, wood:500, gold:300, iron:200, aluminum:100, uranium:0, electricity:200},
-      population: 1000,
-      edu: 0,
-      tech: 0,
-      troops: 100,
-      buildings: {},
-      farmingZone: null,
-      farmingTroops: 0,
-      homeTroops: 100,
-      lastUpdate: Date.now(),
-      wins: 0,
-      losses: 0,
-      createdAt: serverTimestamp()
-    };
-  }
-
-  async function loadOrCreatePlayer(user, civId = null) {
-    const snap = await get(ref(db, `players/${user.uid}`));
-    if (snap.exists()) {
-      playerData = snap.val();
-      // Sync resources based on time elapsed
-      const elapsed = (Date.now() - playerData.lastUpdate) / 1000;
-      playerData = applyOfflineProduction(playerData, elapsed);
-      await savePlayer();
-    } else {
-      if (!civId) return null; // needs civ selection
-      playerData = defaultPlayerData(user, civId);
-      await savePlayer();
-    }
-    return playerData;
-  }
-
-  function applyOfflineProduction(pd, seconds) {
-    if (!pd.buildings) return pd;
-    const farmBonus = 1 + (CIV[pd.civ]?.bonus?.farm || 0);
-    for (const [bid, count] of Object.entries(pd.buildings)) {
-      const bDef = BUILDINGS.find(b => b.id === bid);
-      if (!bDef?.produces) continue;
-      for (const [res, rate] of Object.entries(bDef.produces)) {
-        pd.resources[res] = Math.min(99999,
-          (pd.resources[res] || 0) + rate * farmBonus * count * (seconds / 60)
-        );
-      }
-    }
-    pd.lastUpdate = Date.now();
-    return pd;
-  }
-
-  async function savePlayer() {
-    if (!playerData) return;
-    playerData.lastUpdate = Date.now();
-    await set(ref(db, `players/${currentUser.uid}`), playerData);
-  }
-
-  // ─── COMBAT ─────────────────────────────────────────────────────────────────
-  async function attackPlayer(targetUid) {
-    if (!playerData || playerData.homeTroops < 10) {
-      showAlert('⚠️ Không đủ quân ở nhà để tấn công!'); return;
-    }
-    const tSnap = await get(ref(db, `players/${targetUid}`));
-    if (!tSnap.exists()) { showAlert('Mục tiêu không tồn tại!'); return; }
-    const target = tSnap.val();
-
-    const myDmgBonus = getCivBonus(playerData, 'dmg');
-    const targetDefBonus = getDefBonus(target);
-    const counterBonus = CIV[target.civ]?.bonus?.counter || 0;
-
-    const myPower = playerData.homeTroops * (1 + myDmgBonus);
-    const targetPower = (target.homeTroops || 50) * (1 + targetDefBonus);
-
-    const iWin = myPower > targetPower;
-
-    const log = {
-      attacker: playerData.uid,
-      attackerName: playerData.name,
-      defender: target.uid,
-      defenderName: target.name,
-      result: iWin ? 'attacker_win' : 'defender_win',
-      time: serverTimestamp()
-    };
-
-    if (iWin) {
-      // Steal 10% of target's resources
-      const stolen = {};
-      for (const res of RESOURCES) {
-        const amt = Math.floor((target.resources[res] || 0) * 0.10);
-        stolen[res] = amt;
-        target.resources[res] = (target.resources[res] || 0) - amt;
-        playerData.resources[res] = (playerData.resources[res] || 0) + amt;
-      }
-      playerData.wins = (playerData.wins || 0) + 1;
-      target.losses = (target.losses || 0) + 1;
-      log.stolen = stolen;
-      // Counter damage
-      if (counterBonus > 0) {
-        const counterDmg = Math.floor(playerData.homeTroops * counterBonus);
-        playerData.homeTroops = Math.max(0, playerData.homeTroops - counterDmg);
-        log.counterDmg = counterDmg;
-      }
-      showCombatResult(true, target.name, stolen, log.counterDmg);
-    } else {
-      // We lose 10% resources
-      for (const res of RESOURCES) {
-        playerData.resources[res] = Math.max(0,
-          (playerData.resources[res] || 0) - Math.floor((playerData.resources[res] || 0) * 0.10)
-        );
-      }
-      playerData.losses = (playerData.losses || 0) + 1;
-      target.wins = (target.wins || 0) + 1;
-      showCombatResult(false, target.name);
-    }
-
-    playerData.homeTroops = Math.max(0, playerData.homeTroops - Math.floor(playerData.homeTroops * 0.1));
-
-    await savePlayer();
-    await set(ref(db, `players/${targetUid}`), target);
-    await push(ref(db, `battleLogs`), log);
-    renderGame();
-  }
-
-  function getCivBonus(pd, type) {
-    let bonus = CIV[pd.civ]?.bonus?.[type] || 0;
-    // Add factory bonus
-    const factories = pd.buildings?.factory || 0;
-    const missiles = pd.buildings?.missile || 0;
-    if (type === 'dmg') {
-      bonus += factories * 0.05 + missiles * 0.15;
-    }
-    return bonus;
-  }
-
-  function getDefBonus(pd) {
-    const walls = pd.buildings?.wall || 0;
-    return walls * 0.10;
-  }
-
-  // ─── FARMING ────────────────────────────────────────────────────────────────
-  async function sendFarming(zoneId, troops) {
-    if (troops <= 0 || troops > playerData.homeTroops) {
-      showAlert('Số quân không hợp lệ!'); return;
-    }
-    if (playerData.farmingZone) {
-      showAlert('Quân đang farm ở nơi khác! Hãy thu hồi trước.'); return;
-    }
-    playerData.farmingZone = zoneId;
-    playerData.farmingTroops = troops;
-    playerData.homeTroops -= troops;
-    playerData.farmingStart = Date.now();
-    await savePlayer();
-    renderGame();
-    showAlert(`✅ Đã gửi ${troops} quân đến farm!`);
-  }
-
-  async function recallFarming() {
-    if (!playerData.farmingZone) return;
-    // Collect resources
-    const zone = getAllZones().find(z => z.id === playerData.farmingZone);
-    if (zone) {
-      const elapsed = (Date.now() - playerData.farmingStart) / 1000 / 60; // minutes
-      const farmBonus = 1 + getCivBonus(playerData, 'farm');
-      const gained = Math.floor(zone.rate * farmBonus * elapsed);
-      playerData.resources[zone.res] = Math.min(99999, (playerData.resources[zone.res] || 0) + gained);
-      showAlert(`✅ Thu về ${gained} ${RES_NAME[zone.res]}!`);
-    }
-    playerData.homeTroops += playerData.farmingTroops;
-    playerData.farmingZone = null;
-    playerData.farmingTroops = 0;
-    playerData.farmingStart = null;
-    await savePlayer();
-    renderGame();
-  }
-
-  function getAllZones() {
-    return [...FARM_ZONES.vn1, ...FARM_ZONES.vn2];
-  }
-
-  async function buildBuilding(bId) {
-    const bDef = BUILDINGS.find(b => b.id === bId);
-    if (!bDef) return;
-    // Check cost
-    for (const [res, amt] of Object.entries(bDef.cost)) {
-      if ((playerData.resources[res] || 0) < amt) {
-        showAlert(`❌ Không đủ ${RES_NAME[res]}!`); return;
-      }
-    }
-    const buildBonus = CIV[playerData.civ]?.bonus?.build || 0;
-    const adjustedTime = bDef.time * (1 - buildBonus);
-
-    for (const [res, amt] of Object.entries(bDef.cost)) {
-      playerData.resources[res] -= amt;
-    }
-    playerData.buildings = playerData.buildings || {};
-    playerData.buildings[bId] = (playerData.buildings[bId] || 0) + 1;
-
-    if (bDef.pop)  playerData.population = (playerData.population || 0) + bDef.pop;
-    if (bDef.edu)  playerData.edu = (playerData.edu || 0) + bDef.edu;
-    if (bDef.tech) playerData.tech = (playerData.tech || 0) + bDef.tech;
-    if (bDef.troop) playerData.homeTroops = (playerData.homeTroops || 0) + bDef.troop;
-
-    await savePlayer();
-    showAlert(`✅ Đã xây ${bDef.name}!`);
-    renderGame();
-  }
-
-  async function recruitTroops(amount) {
-    const cost = { gold: amount * 2, iron: amount };
-    for (const [res, amt] of Object.entries(cost)) {
-      if ((playerData.resources[res] || 0) < amt) {
-        showAlert(`❌ Không đủ ${RES_NAME[res]} để tuyển quân!`); return;
-      }
-    }
-    for (const [res, amt] of Object.entries(cost)) playerData.resources[res] -= amt;
-    playerData.troops = (playerData.troops || 0) + amount;
-    playerData.homeTroops = (playerData.homeTroops || 0) + amount;
-    await savePlayer();
-    showAlert(`✅ Tuyển ${amount} quân thành công!`);
-    renderGame();
-  }
-
-  // ─── UI RENDERING ────────────────────────────────────────────────────────────
-  let currentTab = 'overview';
-  let currentBuildTab = 'farm';
-
-  function renderLogin() {
-    document.getElementById('app').innerHTML = `
-      <div class="login-screen">
-        <div class="login-bg"></div>
-        <div class="login-card">
-          <div class="game-logo">
-            <div class="logo-line">⚔️</div>
-            <h1 class="logo-title">CHIẾN TRANH</h1>
-            <div class="logo-amp">&amp;</div>
-            <h1 class="logo-title">HÒA BÌNH</h1>
-            <p class="logo-sub">WAR &amp; PEACE · NATION STRATEGY</p>
-          </div>
-          <button class="btn-google" id="btnGoogle">
-            <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#4285F4" d="M46.5 24.5c0-1.5-.1-3-.4-4.5H24v8.5h12.7c-.6 3-2.3 5.6-4.9 7.3v6h7.9c4.6-4.3 7.8-10.6 7.8-17.3z"/><path fill="#34A853" d="M24 47c6.5 0 11.9-2.1 15.8-5.7l-7.9-6c-2.1 1.4-4.8 2.3-7.9 2.3-6.1 0-11.2-4.1-13-9.6H2.8v6.2C6.7 42.6 14.8 47 24 47z"/><path fill="#FBBC04" d="M11 28c-.5-1.4-.7-2.9-.7-4.5s.3-3.1.7-4.5v-6.2H2.8C1 16.4 0 20.1 0 24s1 7.6 2.8 10.2L11 28z"/><path fill="#EA4335" d="M24 9.5c3.4 0 6.5 1.2 8.9 3.5l6.6-6.6C35.9 2.5 30.4 0 24 0 14.8 0 6.7 4.4 2.8 10.8l8.2 6.2c1.8-5.5 6.9-7.5 13-7.5z"/></svg>
-            Đăng nhập bằng Google
-          </button>
-          <p class="login-hint">Tên quốc gia của bạn sẽ dùng tên Gmail</p>
-        </div>
-      </div>
-    `;
-    document.getElementById('btnGoogle').onclick = async () => {
-      try {
-        const result = await signInWithPopup(auth, provider);
-      } catch(e) { showAlert('Đăng nhập thất bại: ' + e.message); }
-    };
-  }
-
-  function renderCivSelect(user) {
-    document.getElementById('app').innerHTML = `
-      <div class="civ-screen">
-        <div class="civ-bg"></div>
-        <h2 class="civ-title">Chọn Nền Văn Minh</h2>
-        <p class="civ-sub">Xin chào, <strong>${user.displayName}</strong>! Hãy chọn con đường của bạn</p>
-        <div class="civ-grid">
-          ${Object.values(CIV).map(c => `
-            <div class="civ-card" data-civ="${c.id}" style="--accent:${c.color}">
-              <div class="civ-name">${c.name}</div>
-              <div class="civ-bonus">${c.desc}</div>
-              <button class="btn-select-civ" data-civ="${c.id}">Chọn</button>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-    document.querySelectorAll('.btn-select-civ').forEach(btn => {
-      btn.onclick = async () => {
-        const civId = btn.dataset.civ;
-        await loadOrCreatePlayer(user, civId);
-        renderGame();
-      };
-    });
-  }
-
-  function renderGame() {
-    const pd = playerData;
-    const civ = CIV[pd.civ];
-
-    document.getElementById('app').innerHTML = `
-      <div class="game-layout">
-        <!-- TOP BAR -->
-        <header class="topbar">
-          <div class="topbar-left">
-            <div class="nation-info">
-              <img src="${pd.photo || 'https://ui-avatars.com/api/?name='+encodeURIComponent(pd.name)}" class="avatar" />
-              <div>
-                <div class="nation-name" id="nationNameDisplay">${pd.name}</div>
-                <div class="nation-civ" style="color:${civ.color}">${civ.name}</div>
-              </div>
-              <button class="btn-icon" id="btnRename" title="Đổi tên">✏️</button>
-            </div>
-          </div>
-          <div class="topbar-center">
-            <div class="server-tabs">
-              <button class="stab ${currentServer==='vn1'?'active':''}" data-srv="vn1">🇻🇳 Server VN1</button>
-              <button class="stab ${currentServer==='vn2'?'active':''}" data-srv="vn2">🇻🇳 Server VN2</button>
-            </div>
-          </div>
-          <div class="topbar-right">
-            <div class="stat-pill">⚔️ <span>${pd.troops||0}</span> quân</div>
-            <div class="stat-pill">👥 <span>${pd.population||1000}</span></div>
-            <div class="stat-pill">📚 EDU <span>${pd.edu||0}</span></div>
-            <div class="stat-pill">🔬 TECH <span>${pd.tech||0}</span></div>
-            <div class="stat-pill record">🏆 ${pd.wins||0}W / ${pd.losses||0}L</div>
-            <button class="btn-logout" id="btnLogout">🚪</button>
-          </div>
-        </header>
-
-        <!-- RESOURCES BAR -->
-        <div class="res-bar">
-          ${RESOURCES.map(r => `
-            <div class="res-item">
-              <span class="res-icon">${RES_ICON[r]}</span>
-              <div>
-                <div class="res-val">${Math.floor(pd.resources[r]||0)}</div>
-                <div class="res-name">${RES_NAME[r]}</div>
-              </div>
-            </div>
-          `).join('')}
-        </div>
-
-        <!-- MAIN NAV -->
-        <nav class="main-nav">
-          ${['overview','farm','build','military','world'].map(t => `
-            <button class="nav-btn ${currentTab===t?'active':''}" data-tab="${t}">
-              ${{overview:'🏠 Tổng Quan',farm:'🌾 Farm',build:'🏗️ Xây Dựng',military:'⚔️ Quân Sự',world:'🌍 Thế Giới'}[t]}
-            </button>
-          `).join('')}
-        </nav>
-
-        <!-- TAB CONTENT -->
-        <main class="tab-content" id="tabContent">
-          ${renderTab(currentTab)}
-        </main>
-      </div>
-
-      <!-- MODALS -->
-      <div id="alertModal" class="modal-overlay hidden">
-        <div class="modal-box">
-          <p id="alertMsg"></p>
-          <button class="btn-primary" id="alertClose">OK</button>
-        </div>
-      </div>
-      <div id="combatModal" class="modal-overlay hidden">
-        <div class="modal-box combat-box" id="combatContent"></div>
-      </div>
-    `;
-
-    // Event bindings
-    document.getElementById('btnLogout').onclick = () => signOut(auth);
-    document.getElementById('alertClose').onclick = () => document.getElementById('alertModal').classList.add('hidden');
-    document.getElementById('btnRename').onclick = renameNation;
-
-    document.querySelectorAll('.stab').forEach(b => b.onclick = () => {
-      currentServer = b.dataset.srv;
-      renderGame();
-    });
-    document.querySelectorAll('.nav-btn').forEach(b => b.onclick = () => {
-      currentTab = b.dataset.tab;
-      document.getElementById('tabContent').innerHTML = renderTab(currentTab);
-      bindTabEvents();
-    });
-    bindTabEvents();
-  }
-
-  function renderTab(tab) {
-    switch(tab) {
-      case 'overview': return renderOverview();
-      case 'farm': return renderFarm();
-      case 'build': return renderBuild();
-      case 'military': return renderMilitary();
-      case 'world': return renderWorld();
-      default: return '';
-    }
-  }
-
-  function renderOverview() {
-    const pd = playerData;
-    const civ = CIV[pd.civ];
-    const totalBuildings = Object.values(pd.buildings||{}).reduce((a,b)=>a+b,0);
-    const farmingZone = pd.farmingZone ? getAllZones().find(z=>z.id===pd.farmingZone) : null;
-    const farmElapsed = farmingZone ? Math.floor((Date.now() - pd.farmingStart)/1000/60) : 0;
-
-    return `
-      <div class="overview-grid">
-        <div class="ov-card nation-card" style="--accent:${civ.color}">
-          <h3>🏛️ ${pd.name}</h3>
-          <div class="civ-badge" style="background:${civ.color}22;color:${civ.color};border:1px solid ${civ.color}44">${civ.name}</div>
-          <p>${civ.desc}</p>
-          <div class="ov-stats">
-            <div><span>🏗️</span><b>${totalBuildings}</b><small>công trình</small></div>
-            <div><span>⚔️</span><b>${pd.troops||0}</b><small>tổng quân</small></div>
-            <div><span>🏠</span><b>${pd.homeTroops||0}</b><small>quân nhà</small></div>
-          </div>
-        </div>
-
-        <div class="ov-card">
-          <h3>📦 Tài Nguyên</h3>
-          <div class="res-grid-ov">
-            ${RESOURCES.map(r => `
-              <div class="res-row-ov">
-                <span>${RES_ICON[r]} ${RES_NAME[r]}</span>
-                <div class="res-bar-bg"><div class="res-bar-fill" style="width:${Math.min(100,(pd.resources[r]||0)/1000*100)}%"></div></div>
-                <b>${Math.floor(pd.resources[r]||0)}</b>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-
-        <div class="ov-card">
-          <h3>📊 Chỉ Số Quốc Gia</h3>
-          <div class="indices">
-            <div class="index-item">👥 Dân số <b>${(pd.population||1000).toLocaleString()}</b></div>
-            <div class="index-item">📚 Giáo dục <b>${pd.edu||0}</b></div>
-            <div class="index-item">🔬 Công nghệ <b>${pd.tech||0}</b></div>
-            <div class="index-item">🏆 Chiến thắng <b>${pd.wins||0}</b></div>
-            <div class="index-item">💀 Thất bại <b>${pd.losses||0}</b></div>
-          </div>
-        </div>
-
-        ${farmingZone ? `
-        <div class="ov-card farming-card">
-          <h3>🌾 Đang Farm</h3>
-          <div class="farming-status">
-            <div class="fz-icon">${farmingZone.icon}</div>
-            <div>
-              <b>${farmingZone.name}</b><br/>
-              <span>${pd.farmingTroops} quân · ${farmElapsed} phút</span><br/>
-              <span>Ước tính: +${Math.floor(farmingZone.rate * (1+getCivBonus(pd,'farm')) * farmElapsed)} ${RES_NAME[farmingZone.res]}</span>
-            </div>
-          </div>
-          <button class="btn-recall" id="btnRecall">📥 Thu Hồi Quân</button>
-        </div>
-        ` : `
-        <div class="ov-card">
-          <h3>💡 Mẹo</h3>
-          <ul class="tips">
-            <li>Farm tài nguyên để xây công trình</li>
-            <li>Xây doanh trại để tuyển thêm quân</li>
-            <li>Tấn công địch để cướp 10% tài nguyên</li>
-            <li>${civ.name}: ${civ.desc}</li>
-          </ul>
-        </div>
-        `}
-      </div>
-    `;
-  }
-
-  function renderFarm() {
-    const zones = FARM_ZONES[currentServer];
-    const pd = playerData;
-    return `
-      <div class="farm-container">
-        <h2 class="section-title">🌾 Khu Vực Farm · ${currentServer.toUpperCase()}</h2>
-        <div class="farm-grid">
-          ${zones.map(z => {
-            const isFarming = pd.farmingZone === z.id;
-            const farmBonus = 1 + getCivBonus(pd,'farm');
-            return `
-            <div class="farm-card ${isFarming?'active':''}">
-              <div class="fz-top">
-                <span class="fz-icon-big">${z.icon}</span>
-                <div>
-                  <div class="fz-name">${z.name}</div>
-                  <div class="fz-rate">+${z.rate} ${RES_NAME[z.res]}/phút</div>
-                  ${farmBonus > 1 ? `<div class="fz-bonus">+${Math.round((farmBonus-1)*100)}% bonus farm</div>` : ''}
-                </div>
-              </div>
-              ${isFarming ? `
-                <div class="farming-badge">⛏️ Đang farm với ${pd.farmingTroops} quân</div>
-                <button class="btn-recall" data-recall="1">📥 Thu Hồi</button>
-              ` : `
-                <div class="troop-input-row">
-                  <label>Số quân gửi:</label>
-                  <input type="number" class="troop-input" id="troops_${z.id}" min="1" max="${pd.homeTroops}" value="${Math.min(10,pd.homeTroops)}" />
-                </div>
-                <button class="btn-farm" data-zone="${z.id}" ${pd.farmingZone?'disabled':''}>
-                  ${pd.farmingZone?'⛔ Đang farm nơi khác':'🚀 Gửi Quân Farm'}
-                </button>
-              `}
-            </div>`;
-          }).join('')}
-        </div>
-      </div>
-    `;
-  }
-
-  function renderBuild() {
-    const categories = [
-      {id:'farm', name:'🌾 Sản Xuất'},
-      {id:'pop',  name:'👥 Dân Cư'},
-      {id:'edu',  name:'📚 Giáo Dục'},
-      {id:'tech', name:'🔬 Công Nghệ'},
-      {id:'mil',  name:'⚔️ Quân Sự'},
-    ];
-    const pd = playerData;
-    return `
-      <div class="build-container">
-        <h2 class="section-title">🏗️ Xây Dựng Quốc Gia</h2>
-        <div class="build-cat-tabs">
-          ${categories.map(c => `
-            <button class="cat-tab ${currentBuildTab===c.id?'active':''}" data-cat="${c.id}">${c.name}</button>
-          `).join('')}
-        </div>
-        <div class="build-grid">
-          ${BUILDINGS.filter(b=>b.category===currentBuildTab).map(b => {
-            const canBuild = Object.entries(b.cost).every(([r,a]) => (pd.resources[r]||0) >= a);
-            const count = pd.buildings?.[b.id] || 0;
-            return `
-            <div class="build-card ${canBuild?'':'locked'}">
-              <div class="build-icon">${b.icon}</div>
-              <div class="build-info">
-                <div class="build-name">${b.name} ${count>0?`<span class="build-count">×${count}</span>`:''}</div>
-                <div class="build-effect">
-                  ${b.produces ? '⚡ ' + Object.entries(b.produces).map(([r,v])=>`+${v} ${RES_NAME[r]}/ph`).join(', ') : ''}
-                  ${b.pop ? `👥 +${b.pop} dân` : ''}
-                  ${b.edu ? `📚 +${b.edu} giáo dục` : ''}
-                  ${b.tech ? `🔬 +${b.tech} công nghệ` : ''}
-                  ${b.troop ? `⚔️ +${b.troop} quân` : ''}
-                  ${b.dmgBonus ? `🗡️ +${b.dmgBonus*100}% sát thương` : ''}
-                  ${b.defBonus ? `🛡️ +${b.defBonus*100}% phòng thủ` : ''}
-                </div>
-                <div class="build-cost">
-                  ${Object.entries(b.cost).map(([r,a]) => `
-                    <span class="${(pd.resources[r]||0)<a?'cost-lack':'cost-ok'}">${RES_ICON[r]}${a}</span>
-                  `).join('')}
-                </div>
-              </div>
-              <button class="btn-build" data-bid="${b.id}" ${canBuild?'':'disabled'}>
-                ${canBuild?'🔨 Xây':'❌ Thiếu TN'}
-              </button>
-            </div>`;
-          }).join('')}
-        </div>
-      </div>
-    `;
-  }
-
-  function renderMilitary() {
-    const pd = playerData;
-    return `
-      <div class="mil-container">
-        <h2 class="section-title">⚔️ Quân Sự</h2>
-        <div class="mil-stats">
-          <div class="mil-stat">🏠 Quân nhà: <b>${pd.homeTroops||0}</b></div>
-          <div class="mil-stat">🌾 Đang farm: <b>${pd.farmingZone ? pd.farmingTroops : 0}</b></div>
-          <div class="mil-stat">⚔️ Tổng quân: <b>${pd.troops||0}</b></div>
-          <div class="mil-stat">🗡️ DMG bonus: <b>+${Math.round(getCivBonus(pd,'dmg')*100)}%</b></div>
-          <div class="mil-stat">🛡️ DEF bonus: <b>+${Math.round(getDefBonus(pd)*100)}%</b></div>
-          ${CIV[pd.civ]?.bonus?.counter ? `<div class="mil-stat">🔄 Phản đòn: <b>${CIV[pd.civ].bonus.counter*100}%</b></div>` : ''}
-        </div>
-        <div class="recruit-panel">
-          <h3>🪖 Tuyển Quân</h3>
-          <p>Chi phí: 2 vàng + 1 sắt / quân</p>
-          <div class="recruit-row">
-            <input type="number" id="recruitAmt" value="50" min="1" max="1000" class="troop-input" />
-            <button class="btn-primary" id="btnRecruit">Tuyển Quân</button>
-          </div>
-          <p class="cost-preview" id="recruitCost">Chi phí: 100 vàng + 50 sắt</p>
-        </div>
-        <div class="army-buildings">
-          <h3>🏛️ Công Trình Quân Sự</h3>
-          <div class="army-blist">
-            ${BUILDINGS.filter(b=>b.category==='mil').map(b => {
-              const count = pd.buildings?.[b.id] || 0;
-              return `<div class="ab-item">${b.icon} ${b.name}: <b>×${count}</b></div>`;
-            }).join('')}
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderWorld() {
-    return `
-      <div class="world-container">
-        <h2 class="section-title">🌍 Thế Giới · ${currentServer.toUpperCase()}</h2>
-        <div id="worldPlayers" class="players-list">
-          <div class="loading">Đang tải danh sách quốc gia...</div>
-        </div>
-      </div>
-    `;
-  }
-
-  function bindTabEvents() {
-    // Farm buttons
-    document.querySelectorAll('.btn-farm').forEach(btn => {
-      btn.onclick = async () => {
-        const zId = btn.dataset.zone;
-        const input = document.getElementById('troops_' + zId);
-        const amt = parseInt(input?.value || 10);
-        await sendFarming(zId, amt);
-      };
-    });
-    document.querySelectorAll('[data-recall]').forEach(b => b.onclick = recallFarming);
-    document.getElementById('btnRecall')?.addEventListener('click', recallFarming);
-
-    // Build buttons
-    document.querySelectorAll('.btn-build').forEach(btn => {
-      btn.onclick = () => buildBuilding(btn.dataset.bid);
-    });
-    document.querySelectorAll('.cat-tab').forEach(tab => {
-      tab.onclick = () => {
-        currentBuildTab = tab.dataset.cat;
-        document.getElementById('tabContent').innerHTML = renderTab('build');
-        bindTabEvents();
-      };
-    });
-
-    // Military
-    const recruitAmt = document.getElementById('recruitAmt');
-    const recruitCost = document.getElementById('recruitCost');
-    if (recruitAmt) {
-      recruitAmt.oninput = () => {
-        const v = parseInt(recruitAmt.value||0);
-        recruitCost.textContent = `Chi phí: ${v*2} vàng + ${v} sắt`;
-      };
-      document.getElementById('btnRecruit').onclick = () => {
-        recruitTroops(parseInt(recruitAmt.value||0));
-      };
-    }
-
-    // World: load players
-    if (currentTab === 'world') loadWorldPlayers();
-  }
-
-  async function loadWorldPlayers() {
-    const snap = await get(ref(db, 'players'));
-    const container = document.getElementById('worldPlayers');
-    if (!container) return;
-    if (!snap.exists()) { container.innerHTML = '<p>Chưa có quốc gia nào!</p>'; return; }
-
-    const players = [];
-    snap.forEach(child => {
-      const p = child.val();
-      if (p.server === currentServer || true) players.push(p); // show all
-    });
-
-    container.innerHTML = players.map(p => {
-      const civ = CIV[p.civ] || CIV.viet;
-      const isMe = p.uid === currentUser.uid;
-      return `
-        <div class="player-card ${isMe?'me':''}">
-          <img src="${p.photo||`https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}`}" class="p-avatar" />
-          <div class="p-info">
-            <div class="p-name">${p.name} ${isMe?'(Bạn)':''}</div>
-            <div class="p-civ" style="color:${civ.color}">${civ.name}</div>
-            <div class="p-stats">🏆 ${p.wins||0}W · 👥 ${(p.population||0).toLocaleString()} · ⚔️ ${p.troops||0} quân</div>
-          </div>
-          ${!isMe ? `<button class="btn-attack" data-uid="${p.uid}">⚔️ Tấn Công</button>` : ''}
-        </div>
-      `;
-    }).join('') || '<p>Chưa có quốc gia nào!</p>';
-
-    container.querySelectorAll('.btn-attack').forEach(btn => {
-      btn.onclick = () => {
-        const uid = btn.dataset.uid;
-        const pCard = btn.closest('.player-card');
-        const pName = pCard.querySelector('.p-name').textContent;
-        confirmAttack(uid, pName);
-      };
-    });
-  }
-
-  function confirmAttack(uid, name) {
-    const modal = document.getElementById('combatModal');
-    document.getElementById('combatContent').innerHTML = `
-      <div class="combat-confirm">
-        <div class="combat-icon">⚔️</div>
-        <h3>Tấn công ${name}?</h3>
-        <p>Nếu thắng: cướp 10% tài nguyên của họ<br/>Nếu thua: mất 10% tài nguyên của bạn</p>
-        <p>Quân nhà hiện tại: <b>${playerData.homeTroops}</b></p>
-        <div class="combat-btns">
-          <button class="btn-danger" id="btnConfirmAttack">⚔️ Tấn Công!</button>
-          <button class="btn-secondary" id="btnCancelAttack">Hủy</button>
-        </div>
-      </div>
-    `;
-    modal.classList.remove('hidden');
-    document.getElementById('btnConfirmAttack').onclick = async () => {
-      modal.classList.add('hidden');
-      await attackPlayer(uid);
-    };
-    document.getElementById('btnCancelAttack').onclick = () => modal.classList.add('hidden');
-  }
-
-  function showCombatResult(won, enemyName, stolen, counterDmg) {
-    const modal = document.getElementById('combatModal');
-    document.getElementById('combatContent').innerHTML = `
-      <div class="combat-result ${won?'win':'lose'}">
-        <div class="result-icon">${won?'🏆':'💀'}</div>
-        <h3>${won?`Chiến thắng trước ${enemyName}!`:`Thất bại trước ${enemyName}!`}</h3>
-        ${won && stolen ? `
-          <div class="stolen-res">
-            <p>Tài nguyên cướp được:</p>
-            ${Object.entries(stolen).filter(([,v])=>v>0).map(([r,v])=>`<span>${RES_ICON[r]} +${v}</span>`).join('')}
-          </div>
-        ` : `<p>Mất 10% tài nguyên của bạn</p>`}
-        ${counterDmg ? `<p>⚠️ Đối phương phản đòn: -${counterDmg} quân</p>` : ''}
-        <button class="btn-primary" id="closeCombat">OK</button>
-      </div>
-    `;
-    modal.classList.remove('hidden');
-    document.getElementById('closeCombat').onclick = () => modal.classList.add('hidden');
-  }
-
-  async function renameNation() {
-    const newName = prompt('Tên quốc gia mới:', playerData.name);
-    if (newName && newName.trim()) {
-      playerData.name = newName.trim();
-      await savePlayer();
-      renderGame();
-    }
-  }
-
-  function showAlert(msg) {
-    const modal = document.getElementById('alertModal');
-    if (!modal) { alert(msg); return; }
-    document.getElementById('alertMsg').textContent = msg;
-    modal.classList.remove('hidden');
-  }
-
-  // ─── GAME LOOP ───────────────────────────────────────────────────────────────
-  function startGameLoop() {
-    if (gameLoop) clearInterval(gameLoop);
-    gameLoop = setInterval(async () => {
-      if (!playerData) return;
-      const now = Date.now();
-      const elapsed = (now - playerData.lastUpdate) / 1000;
-      if (elapsed < 5) return;
-      playerData = applyOfflineProduction(playerData, elapsed);
-      await savePlayer();
-      // Update resource bar
-      if (currentTab === 'overview') {
-        document.getElementById('tabContent').innerHTML = renderTab('overview');
-        bindTabEvents();
-      }
-      // Update top res bar
-      const resBar = document.querySelector('.res-bar');
-      if (resBar) resBar.innerHTML = RESOURCES.map(r => `
-        <div class="res-item">
-          <span class="res-icon">${RES_ICON[r]}</span>
-          <div>
-            <div class="res-val">${Math.floor(playerData.resources[r]||0)}</div>
-            <div class="res-name">${RES_NAME[r]}</div>
-          </div>
-        </div>
-      `).join('');
-    }, 10000);
-  }
-
-  // ─── AUTH ────────────────────────────────────────────────────────────────────
-  onAuthStateChanged(auth, async (user) => {
-    if (gameLoop) { clearInterval(gameLoop); gameLoop = null; }
-    if (user) {
-      currentUser = user;
-      const pd = await loadOrCreatePlayer(user);
-      if (!pd) {
-        renderCivSelect(user);
-      } else {
-        renderGame();
-        startGameLoop();
-      }
-    } else {
-      currentUser = null;
-      playerData = null;
-      renderLogin();
-    }
-  });
-</script>
-
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0">
+<title>⚔️ CHIẾN TRANH & HÒA BÌNH</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
-:root {
-  --bg: #0a0b0f;
-  --bg2: #111420;
-  --bg3: #171c2e;
-  --surface: #1e2438;
-  --surface2: #252d45;
-  --border: #2e3a5a;
-  --text: #e8eaf2;
-  --text2: #8892b0;
-  --accent: #c8a84b;
-  --accent2: #e8c56a;
-  --red: #e63946;
-  --green: #06d6a0;
-  --blue: #4361ee;
-  --gold: #ffd60a;
-  --font-title: 'Cinzel Decorative', serif;
-  --font-body: 'Cinzel', serif;
-  --font-text: 'Crimson Pro', serif;
+:root{
+  --bg:#0a0e1a;--bg2:#0f1525;--panel:#141830;--panel2:#1a2040;
+  --border:#2a3560;--b2:#3a4580;--text:#d0d8ff;--dim:#6070a0;
+  --gold:#ffc800;--gold2:#ff9900;--green:#00e676;--red:#ff1744;
+  --blue:#2979ff;--cyan:#00e5ff;--purple:#e040fb;
+  --font:'Press Start 2P',monospace;
 }
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--text);overflow:hidden}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:var(--bg2)}::-webkit-scrollbar-thumb{background:var(--border)}
+.hidden{display:none!important}
+.pxb{box-shadow:0 -2px 0 var(--b2),0 2px 0 var(--border),-2px 0 0 var(--border),2px 0 0 var(--b2),inset 0 1px 0 rgba(255,255,255,.05)}
+.pxb-gold{box-shadow:0 -2px 0 var(--gold),0 2px 0 var(--gold2),-2px 0 0 var(--gold2),2px 0 0 var(--gold)}
+.pbtn{font-family:var(--font);font-size:.6rem;padding:7px 11px;border:none;cursor:pointer;background:var(--panel2);color:var(--text);box-shadow:0 3px 0 #000,inset 0 1px 0 rgba(255,255,255,.08);transition:transform .05s,box-shadow .05s;letter-spacing:.3px}
+.pbtn:hover{color:var(--gold)}.pbtn:active{transform:translateY(2px);box-shadow:0 1px 0 #000}.pbtn:disabled{opacity:.35;cursor:default;transform:none}
+.pbtn.g{background:#003322;color:var(--green);box-shadow:0 3px 0 #001108}.pbtn.g:hover{background:#004433}
+.pbtn.r{background:#220011;color:var(--red);box-shadow:0 3px 0 #110008}.pbtn.r:hover{background:#330022}
+.pbtn.gold{background:#332200;color:var(--gold);box-shadow:0 3px 0 #110a00}.pbtn.gold:hover{background:#443300}
+.pbtn.wide{width:100%;text-align:center;padding:11px}
+.pinput{font-family:var(--font);font-size:.6rem;background:var(--bg);color:var(--green);border:none;padding:7px 8px;outline:none;width:100%;box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 var(--border)}
+.pinput:focus{box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 var(--gold)}
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-text); font-size: 16px; overflow-x: hidden; }
-#app { min-height: 100vh; }
+/* LOGIN — shown immediately */
+#loginScreen{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg);overflow:hidden}
+#starsCanvas{position:absolute;inset:0;z-index:0;pointer-events:none}
+.pixel-hills{position:absolute;bottom:0;left:0;right:0;z-index:1;pointer-events:none}
+.scanlines{position:absolute;inset:0;z-index:2;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0,transparent 3px,rgba(0,0,0,.1) 3px,rgba(0,0,0,.1) 4px)}
+.login-box{position:relative;z-index:5;text-align:center;padding:32px 26px;width:min(450px,92vw);background:rgba(14,18,38,.93)}
+.gt1{display:block;font-size:clamp(1.1rem,4vw,1.9rem);color:#ff1744;text-shadow:3px 3px 0 #660000;line-height:1.5}
+.gt2{display:block;font-size:.85em;color:var(--gold);text-shadow:2px 2px 0 #664400;margin:4px 0}
+.gt3{display:block;font-size:clamp(1rem,3.5vw,1.7rem);color:var(--green);text-shadow:3px 3px 0 #005522}
+.hero{font-size:3rem;display:block;margin:12px 0;animation:float 2.5s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.blink{font-size:.5rem;color:var(--dim);margin:6px 0 20px;animation:blink 1.1s step-end infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+.gbtn{width:100%;font-family:var(--font);font-size:.7rem;padding:13px 14px;background:#141430;color:var(--text);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 4px 0 #000,inset 0 1px 0 rgba(255,255,255,.07),0 0 0 2px var(--border);transition:all .1s}
+.gbtn:hover{background:#1e1e48;color:var(--gold);box-shadow:0 4px 0 #000,0 0 0 2px var(--gold)}.gbtn:active{transform:translateY(3px);box-shadow:0 1px 0 #000,0 0 0 2px var(--gold)}
+.gico{width:20px;height:20px;flex-shrink:0}
+.lnote{font-size:.45rem;color:var(--dim);margin-top:10px}
+.army{display:flex;gap:8px;justify-content:center;margin-top:16px;font-size:1.4rem}
+.army span{display:inline-block;animation:march 1.2s steps(2) infinite}
+.army span:nth-child(2){animation-delay:.3s}.army span:nth-child(3){animation-delay:.6s}
+@keyframes march{0%{transform:scaleX(1)}50%{transform:scaleX(-1) translateX(-3px)}100%{transform:scaleX(1)}}
 
-/* ─ SCROLLBAR ─ */
-::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: var(--bg2); } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+/* CIV SELECT */
+#civScreen{position:fixed;inset:0;z-index:9998;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;background:var(--bg);overflow-y:auto}
+.civ-wrap{max-width:620px;width:100%;text-align:center}
+.ctitle{font-size:clamp(.85rem,3vw,1.3rem);color:var(--gold);text-shadow:3px 3px 0 #664400;margin-bottom:6px}
+.csub{font-size:.5rem;color:var(--dim);margin-bottom:20px}
+.cgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:480px){.cgrid{grid-template-columns:1fr}}
+.ccard{background:var(--panel);padding:16px 12px;text-align:center;cursor:pointer;transition:transform .1s}.ccard:hover{transform:scale(1.04)}.ccard:active{transform:scale(.97)}
+.cico{font-size:2.4rem;display:block;margin-bottom:8px;animation:float 2.5s ease-in-out infinite}
+.ccard:nth-child(2) .cico{animation-delay:.5s}.ccard:nth-child(3) .cico{animation-delay:1s}.ccard:nth-child(4) .cico{animation-delay:1.5s}
+.cnm{font-size:.65rem;color:var(--gold);margin-bottom:5px}.cdsc{font-size:.45rem;color:var(--dim);line-height:1.9}
+.cpk{margin-top:10px;font-size:.55rem;padding:7px 13px}
 
-/* ─ LOGIN ─ */
-.login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
-.login-bg {
-  position: fixed; inset: 0; z-index: 0;
-  background: radial-gradient(ellipse 80% 80% at 20% 40%, #1a0a30 0%, transparent 60%),
-              radial-gradient(ellipse 60% 60% at 80% 60%, #0a1a30 0%, transparent 60%),
-              #0a0b0f;
-}
-.login-bg::before {
-  content: ''; position: absolute; inset: 0;
-  background-image: repeating-linear-gradient(0deg, transparent, transparent 60px, rgba(200,168,75,0.03) 61px),
-                    repeating-linear-gradient(90deg, transparent, transparent 60px, rgba(200,168,75,0.03) 61px);
-}
-.login-card {
-  position: relative; z-index: 1; text-align: center; padding: 60px 50px;
-  background: rgba(30,36,56,0.8); backdrop-filter: blur(20px);
-  border: 1px solid rgba(200,168,75,0.3); border-radius: 4px;
-  box-shadow: 0 0 80px rgba(200,168,75,0.1), inset 0 1px 0 rgba(255,255,255,0.05);
-}
-.logo-line { font-size: 48px; margin-bottom: 4px; animation: float 3s ease-in-out infinite; }
-@keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
-.logo-title { font-family: var(--font-title); font-size: 28px; color: var(--accent); letter-spacing: 4px; line-height: 1.2; text-shadow: 0 0 30px rgba(200,168,75,0.4); }
-.logo-amp { font-family: var(--font-title); font-size: 20px; color: var(--text2); margin: 4px 0; }
-.logo-sub { color: var(--text2); font-size: 12px; letter-spacing: 3px; margin-top: 12px; }
-.btn-google {
-  display: flex; align-items: center; gap: 12px; margin: 32px auto 0;
-  padding: 14px 28px; background: var(--surface2); border: 1px solid var(--border);
-  color: var(--text); font-family: var(--font-body); font-size: 15px; cursor: pointer;
-  border-radius: 2px; transition: all 0.2s; letter-spacing: 1px;
-}
-.btn-google:hover { background: var(--surface); border-color: var(--accent); color: var(--accent); transform: translateY(-1px); box-shadow: 0 4px 20px rgba(200,168,75,0.2); }
-.login-hint { color: var(--text2); font-size: 13px; margin-top: 16px; }
+/* GAME */
+#gameScreen{position:fixed;inset:0;display:flex;flex-direction:column}
+.hud{background:var(--bg2);height:40px;display:flex;align-items:center;gap:5px;padding:0 8px;box-shadow:0 2px 0 var(--border);flex-shrink:0;overflow:hidden}
+.hav{width:28px;height:28px;image-rendering:pixelated;box-shadow:1px 1px 0 #000;flex-shrink:0}
+.hnm{font-size:.5rem;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:90px;cursor:pointer}
+.hcv{font-size:.4rem;color:var(--dim)}
+.hdiv{width:2px;height:22px;background:var(--border);flex-shrink:0}
+.hres{display:flex;gap:2px;overflow-x:auto;flex:1}.hres::-webkit-scrollbar{height:0}
+.rc{display:flex;align-items:center;gap:2px;padding:2px 5px;background:var(--panel);font-size:.42rem;white-space:nowrap;color:var(--cyan);flex-shrink:0}
+.rc b{color:var(--text)}
+.svr{display:flex;gap:2px;flex-shrink:0}
+.sb{font-family:var(--font);font-size:.42rem;padding:4px 6px;background:var(--panel);color:var(--dim);border:none;cursor:pointer;box-shadow:0 2px 0 #000}.sb.on{background:var(--border);color:var(--gold)}
+.lob{font-family:var(--font);font-size:.45rem;padding:4px 6px;background:#1a0008;color:var(--red);border:none;cursor:pointer;box-shadow:0 2px 0 #000;flex-shrink:0}
+.gbody{display:flex;flex:1;overflow:hidden;position:relative}
+#mapWrap{flex:1;overflow:hidden;position:relative;cursor:crosshair;background:#0a0e1a}
+#mapCanvas{display:block;image-rendering:pixelated}
+#minimap{position:absolute;right:8px;bottom:8px;box-shadow:0 -2px 0 var(--b2),0 2px 0 var(--border),-2px 0 0 var(--border),2px 0 0 var(--b2);background:var(--bg2);cursor:pointer}
+#coords{position:absolute;left:8px;bottom:8px;font-size:.42rem;color:var(--dim);pointer-events:none;background:rgba(10,14,26,.8);padding:3px 6px}
+#sidebar{width:224px;background:var(--bg2);flex-shrink:0;box-shadow:-2px 0 0 var(--border);display:flex;flex-direction:column;overflow:hidden}
+@media(max-width:680px){.gbody{flex-direction:column}#sidebar{width:100%;height:200px;box-shadow:0 -2px 0 var(--border)}}
+.stabs{display:flex;background:var(--bg)}
+.stab{flex:1;font-family:var(--font);font-size:.38rem;padding:7px 2px;background:none;border:none;color:var(--dim);cursor:pointer;border-bottom:2px solid transparent;text-align:center}
+.stab.on{color:var(--gold);border-bottom-color:var(--gold)}
+.sbody{flex:1;overflow-y:auto;padding:8px}
+.spanel{display:none;flex-direction:column;gap:5px}.spanel.on{display:flex}
 
-/* ─ CIV SELECT ─ */
-.civ-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 20px; position: relative; overflow: hidden; }
-.civ-bg { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #151b30 0%, #0a0b0f 70%); z-index: 0; }
-.civ-title { font-family: var(--font-title); font-size: 32px; color: var(--accent); letter-spacing: 3px; position: relative; z-index: 1; }
-.civ-sub { color: var(--text2); margin: 12px 0 32px; position: relative; z-index: 1; }
-.civ-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 20px; max-width: 700px; position: relative; z-index: 1; }
-@media(max-width:600px){.civ-grid{grid-template-columns:1fr;}}
-.civ-card {
-  padding: 28px; background: var(--surface); border: 1px solid var(--border);
-  border-radius: 4px; text-align: center; transition: all 0.3s;
-  border-top: 3px solid var(--accent);
-}
-.civ-card:hover { transform: translateY(-4px); border-color: var(--accent); box-shadow: 0 12px 40px rgba(0,0,0,0.4); }
-.civ-name { font-family: var(--font-body); font-size: 18px; color: var(--accent); margin-bottom: 8px; }
-.civ-bonus { color: var(--text2); font-size: 14px; margin-bottom: 16px; }
-.btn-select-civ { padding: 10px 24px; background: transparent; border: 1px solid var(--accent); color: var(--accent); font-family: var(--font-body); cursor: pointer; border-radius: 2px; letter-spacing: 1px; transition: all 0.2s; }
-.btn-select-civ:hover { background: var(--accent); color: var(--bg); }
+/* TILE INFO */
+.tcard{background:var(--panel);padding:10px}
+.ticon{font-size:1.8rem;text-align:center;display:block;padding:5px 0}
+.tname{font-size:.55rem;color:var(--gold);text-align:center;margin-bottom:5px}
+.tdesc{font-size:.45rem;color:var(--dim);text-align:center;line-height:1.9;margin-bottom:7px}
+.tbtns{display:flex;flex-direction:column;gap:5px}
+.trow{display:flex;gap:4px;align-items:center}
+.trow label{font-size:.42rem;color:var(--dim);white-space:nowrap}
+.trow .pinput{width:62px}
+.farming-status{background:#003322;padding:7px;font-size:.42rem;color:var(--green);line-height:2;margin-bottom:5px}
 
-/* ─ GAME LAYOUT ─ */
-.game-layout { display: flex; flex-direction: column; min-height: 100vh; }
+/* BUILD */
+.bitem{background:var(--panel);padding:7px;display:flex;gap:7px;align-items:flex-start;cursor:pointer;transition:background .1s;margin-bottom:3px}
+.bitem:hover{background:var(--panel2)}.bitem.off{opacity:.45;cursor:not-allowed}
+.bico{font-size:1.3rem;flex-shrink:0}
+.binfo{flex:1;min-width:0}
+.bnm{font-size:.45rem;color:var(--gold);margin-bottom:3px}
+.bdsc{font-size:.38rem;color:var(--green);margin-bottom:2px}
+.bcst{font-size:.36rem;color:var(--dim)}.bcst .lk{color:var(--red)}
+.bcnt{font-size:.4rem;color:var(--cyan)}
+.bcat{font-size:.4rem;color:var(--dim);margin:6px 0 3px;padding:3px 0;border-bottom:1px solid var(--border)}
 
-/* TOPBAR */
-.topbar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--bg2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-.topbar-left { flex: 0 0 auto; }
-.topbar-center { flex: 1; display: flex; justify-content: center; }
-.topbar-right { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.nation-info { display: flex; align-items: center; gap: 10px; }
-.avatar { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--border); }
-.nation-name { font-family: var(--font-body); font-size: 14px; color: var(--accent); font-weight: 600; }
-.nation-civ { font-size: 11px; }
-.btn-icon { background: none; border: none; cursor: pointer; font-size: 14px; opacity: 0.6; transition: opacity 0.2s; }
-.btn-icon:hover { opacity: 1; }
-.server-tabs { display: flex; gap: 4px; }
-.stab { padding: 6px 14px; background: var(--surface); border: 1px solid var(--border); color: var(--text2); font-size: 12px; cursor: pointer; border-radius: 2px; font-family: var(--font-body); transition: all 0.2s; }
-.stab.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-.stat-pill { padding: 4px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; font-size: 12px; color: var(--text2); white-space: nowrap; }
-.stat-pill span { color: var(--text); font-weight: 600; }
-.record { color: var(--accent); }
-.btn-logout { padding: 6px 10px; background: rgba(230,57,70,0.1); border: 1px solid rgba(230,57,70,0.3); color: var(--red); cursor: pointer; border-radius: 2px; font-size: 16px; transition: all 0.2s; }
-.btn-logout:hover { background: rgba(230,57,70,0.3); }
+/* WORLD */
+.prow{background:var(--panel);padding:7px;display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.pav{width:22px;height:22px;image-rendering:pixelated}
+.ppnm{font-size:.45rem;color:var(--gold);margin-bottom:1px}.ppcv{font-size:.38rem;color:var(--dim)}.ppst{font-size:.35rem;color:var(--text2)}
+.psep{flex:1}
+.abtn{font-size:.38rem;padding:5px 7px}
 
-/* RES BAR */
-.res-bar { display: flex; gap: 0; background: var(--bg3); border-bottom: 1px solid var(--border); overflow-x: auto; }
-.res-item { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-right: 1px solid var(--border); min-width: 90px; }
-.res-icon { font-size: 18px; }
-.res-val { font-size: 13px; font-weight: 600; color: var(--accent); font-family: var(--font-body); }
-.res-name { font-size: 10px; color: var(--text2); }
+/* LOG */
+.lent{font-size:.4rem;padding:4px 6px;background:var(--panel);margin-bottom:3px;line-height:2;border-left:2px solid var(--border)}
+.lw{border-left-color:var(--green)}.ll{border-left-color:var(--red)}
 
-/* MAIN NAV */
-.main-nav { display: flex; gap: 0; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
-.nav-btn { padding: 12px 20px; background: none; border: none; border-bottom: 3px solid transparent; color: var(--text2); cursor: pointer; font-family: var(--font-body); font-size: 13px; letter-spacing: 0.5px; transition: all 0.2s; white-space: nowrap; }
-.nav-btn:hover { color: var(--text); background: rgba(200,168,75,0.05); }
-.nav-btn.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(200,168,75,0.08); }
+/* MODAL */
+#modal{position:fixed;inset:0;z-index:9900;background:rgba(0,0,0,.78);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center}
+.mbox{background:var(--panel);max-width:320px;width:90%;padding:22px 18px;text-align:center;animation:sdown .2s ease;box-shadow:0 -3px 0 var(--b2),0 3px 0 var(--border),-3px 0 0 var(--border),3px 0 0 var(--b2)}
+@keyframes sdown{from{transform:translateY(-14px);opacity:0}to{transform:translateY(0);opacity:1}}
+.mico{font-size:2.8rem;display:block;margin-bottom:8px}
+.mtit{font-size:.7rem;color:var(--gold);margin-bottom:8px}
+.mmsg{font-size:.45rem;color:var(--dim);line-height:2.2;margin-bottom:14px;white-space:pre-line}
+.mbtns{display:flex;gap:7px;justify-content:center;flex-wrap:wrap}
 
-/* TAB CONTENT */
-.tab-content { flex: 1; padding: 20px; overflow-y: auto; }
+/* TOAST */
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:9600;font-size:.5rem;padding:9px 14px;background:var(--panel2);color:var(--gold);box-shadow:0 -2px 0 var(--gold),0 2px 0 var(--gold2),-2px 0 0 var(--gold2),2px 0 0 var(--gold);pointer-events:none;transition:opacity .35s;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
+#toast.fade{opacity:0}
 
-/* ─ OVERVIEW ─ */
-.overview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px,1fr)); gap: 16px; }
-.ov-card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 20px; }
-.ov-card h3 { font-family: var(--font-body); font-size: 14px; color: var(--accent); margin-bottom: 14px; letter-spacing: 1px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
-.nation-card { border-top: 3px solid var(--accent); }
-.civ-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 12px; margin-bottom: 10px; }
-.ov-stats { display: flex; gap: 12px; margin-top: 14px; }
-.ov-stats > div { flex: 1; text-align: center; padding: 10px; background: var(--bg3); border-radius: 4px; }
-.ov-stats span { display: block; font-size: 20px; } .ov-stats b { display: block; font-size: 16px; color: var(--accent); font-family: var(--font-body); } .ov-stats small { font-size: 10px; color: var(--text2); }
-.res-grid-ov { display: flex; flex-direction: column; gap: 8px; }
-.res-row-ov { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: 8px; font-size: 13px; }
-.res-bar-bg { height: 4px; background: var(--bg3); border-radius: 2px; overflow: hidden; }
-.res-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 2px; transition: width 0.5s; }
-.res-row-ov b { text-align: right; font-family: var(--font-body); font-size: 12px; color: var(--accent); }
-.indices { display: flex; flex-direction: column; gap: 8px; }
-.index-item { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 10px; background: var(--bg3); border-radius: 3px; }
-.index-item b { color: var(--accent); font-family: var(--font-body); }
-.farming-card { border-left: 3px solid var(--green); }
-.farming-status { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
-.fz-icon { font-size: 36px; }
-.tips { padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
-.tips li { font-size: 13px; color: var(--text2); }
-
-/* ─ FARM ─ */
-.section-title { font-family: var(--font-title); font-size: 20px; color: var(--accent); margin-bottom: 20px; letter-spacing: 2px; }
-.farm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px,1fr)); gap: 16px; }
-.farm-card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 20px; transition: all 0.2s; }
-.farm-card.active { border-color: var(--green); box-shadow: 0 0 20px rgba(6,214,160,0.1); }
-.fz-top { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
-.fz-icon-big { font-size: 40px; }
-.fz-name { font-family: var(--font-body); font-size: 14px; color: var(--text); margin-bottom: 4px; }
-.fz-rate { font-size: 13px; color: var(--green); }
-.fz-bonus { font-size: 12px; color: var(--accent); }
-.troop-input-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; color: var(--text2); }
-.troop-input { padding: 6px 10px; background: var(--bg3); border: 1px solid var(--border); color: var(--text); width: 80px; border-radius: 2px; font-size: 13px; }
-.btn-farm { width: 100%; padding: 10px; background: rgba(6,214,160,0.1); border: 1px solid rgba(6,214,160,0.4); color: var(--green); cursor: pointer; border-radius: 2px; font-family: var(--font-body); letter-spacing: 0.5px; transition: all 0.2s; }
-.btn-farm:hover:not(:disabled) { background: rgba(6,214,160,0.25); }
-.btn-farm:disabled { opacity: 0.4; cursor: not-allowed; }
-.farming-badge { padding: 8px; background: rgba(6,214,160,0.1); border: 1px solid rgba(6,214,160,0.3); border-radius: 3px; font-size: 13px; color: var(--green); margin-bottom: 10px; text-align: center; }
-.btn-recall { width: 100%; padding: 10px; background: rgba(200,168,75,0.1); border: 1px solid rgba(200,168,75,0.4); color: var(--accent); cursor: pointer; border-radius: 2px; font-family: var(--font-body); transition: all 0.2s; }
-.btn-recall:hover { background: rgba(200,168,75,0.25); }
-
-/* ─ BUILD ─ */
-.build-cat-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
-.cat-tab { padding: 8px 16px; background: var(--surface); border: 1px solid var(--border); color: var(--text2); cursor: pointer; border-radius: 2px; font-size: 13px; transition: all 0.2s; }
-.cat-tab.active { background: rgba(200,168,75,0.15); border-color: var(--accent); color: var(--accent); }
-.build-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px,1fr)); gap: 12px; }
-.build-card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 16px; display: flex; align-items: center; gap: 14px; transition: all 0.2s; }
-.build-card:hover:not(.locked) { border-color: var(--accent); }
-.build-card.locked { opacity: 0.55; }
-.build-icon { font-size: 32px; flex-shrink: 0; }
-.build-info { flex: 1; min-width: 0; }
-.build-name { font-family: var(--font-body); font-size: 13px; color: var(--text); margin-bottom: 4px; }
-.build-count { background: var(--accent); color: var(--bg); padding: 1px 6px; border-radius: 10px; font-size: 11px; }
-.build-effect { font-size: 12px; color: var(--green); margin-bottom: 6px; }
-.build-cost { display: flex; gap: 6px; flex-wrap: wrap; }
-.build-cost span { font-size: 11px; padding: 2px 6px; border-radius: 2px; }
-.cost-ok { background: rgba(6,214,160,0.1); color: var(--green); }
-.cost-lack { background: rgba(230,57,70,0.1); color: var(--red); }
-.btn-build { padding: 8px 14px; background: rgba(200,168,75,0.1); border: 1px solid rgba(200,168,75,0.4); color: var(--accent); cursor: pointer; border-radius: 2px; font-size: 12px; white-space: nowrap; flex-shrink: 0; transition: all 0.2s; }
-.btn-build:hover:not(:disabled) { background: rgba(200,168,75,0.25); }
-.btn-build:disabled { opacity: 0.4; cursor: not-allowed; background: rgba(230,57,70,0.05); border-color: rgba(230,57,70,0.2); color: var(--red); }
-
-/* ─ MILITARY ─ */
-.mil-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px,1fr)); gap: 10px; margin-bottom: 24px; }
-.mil-stat { padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; font-size: 14px; color: var(--text2); }
-.mil-stat b { color: var(--accent); font-family: var(--font-body); }
-.recruit-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 20px; margin-bottom: 20px; }
-.recruit-panel h3 { font-family: var(--font-body); font-size: 15px; color: var(--accent); margin-bottom: 10px; }
-.recruit-row { display: flex; gap: 10px; align-items: center; margin: 12px 0 8px; }
-.cost-preview { font-size: 13px; color: var(--text2); }
-.army-buildings { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 20px; }
-.army-buildings h3 { font-family: var(--font-body); font-size: 15px; color: var(--accent); margin-bottom: 12px; }
-.army-blist { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px,1fr)); gap: 8px; }
-.ab-item { padding: 8px 12px; background: var(--bg3); border-radius: 3px; font-size: 13px; }
-.ab-item b { color: var(--accent); }
-
-/* ─ WORLD ─ */
-.players-list { display: flex; flex-direction: column; gap: 10px; }
-.player-card { display: flex; align-items: center; gap: 14px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; transition: all 0.2s; }
-.player-card.me { border-left: 3px solid var(--accent); }
-.player-card:hover { border-color: rgba(200,168,75,0.4); }
-.p-avatar { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--border); }
-.p-info { flex: 1; }
-.p-name { font-family: var(--font-body); font-size: 15px; color: var(--text); }
-.p-civ { font-size: 13px; margin: 2px 0; }
-.p-stats { font-size: 12px; color: var(--text2); }
-.btn-attack { padding: 10px 18px; background: rgba(230,57,70,0.1); border: 1px solid rgba(230,57,70,0.4); color: var(--red); cursor: pointer; border-radius: 2px; font-family: var(--font-body); font-size: 13px; transition: all 0.2s; white-space: nowrap; }
-.btn-attack:hover { background: rgba(230,57,70,0.25); }
-.loading { padding: 40px; text-align: center; color: var(--text2); }
-
-/* ─ BUTTONS ─ */
-.btn-primary { padding: 10px 24px; background: var(--accent); border: none; color: var(--bg); cursor: pointer; font-family: var(--font-body); font-size: 14px; border-radius: 2px; letter-spacing: 1px; transition: all 0.2s; }
-.btn-primary:hover { background: var(--accent2); }
-.btn-secondary { padding: 10px 24px; background: var(--surface2); border: 1px solid var(--border); color: var(--text); cursor: pointer; font-family: var(--font-body); font-size: 14px; border-radius: 2px; transition: all 0.2s; }
-.btn-danger { padding: 10px 24px; background: rgba(230,57,70,0.15); border: 1px solid rgba(230,57,70,0.5); color: var(--red); cursor: pointer; font-family: var(--font-body); font-size: 14px; border-radius: 2px; transition: all 0.2s; }
-.btn-danger:hover { background: rgba(230,57,70,0.3); }
-
-/* ─ MODALS ─ */
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal-overlay.hidden { display: none; }
-.modal-box { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 32px; max-width: 440px; width: 90%; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
-.modal-box p { color: var(--text2); margin-bottom: 20px; line-height: 1.6; }
-.combat-box { background: var(--bg2); }
-.combat-confirm .combat-icon { font-size: 52px; margin-bottom: 12px; }
-.combat-confirm h3 { font-family: var(--font-body); font-size: 18px; color: var(--accent); margin-bottom: 12px; }
-.combat-confirm p { font-size: 14px; }
-.combat-btns { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }
-.combat-result .result-icon { font-size: 60px; margin-bottom: 12px; }
-.combat-result.win h3 { color: var(--gold); }
-.combat-result.lose h3 { color: var(--red); }
-.combat-result h3 { font-family: var(--font-body); font-size: 18px; margin-bottom: 12px; }
-.stolen-res { background: rgba(6,214,160,0.1); border: 1px solid rgba(6,214,160,0.2); border-radius: 4px; padding: 12px; margin: 10px 0; }
-.stolen-res p { margin-bottom: 8px; font-size: 13px; color: var(--text2); }
-.stolen-res span { display: inline-block; margin: 2px; padding: 3px 8px; background: rgba(6,214,160,0.15); border-radius: 3px; color: var(--green); font-size: 13px; }
-.combat-result .btn-primary { margin-top: 16px; }
-
-@media(max-width:768px) {
-  .topbar { padding: 6px 10px; gap: 8px; }
-  .topbar-center { flex: 100%; order: 3; }
-  .tab-content { padding: 12px; }
-  .section-title { font-size: 16px; }
-  .res-item { padding: 6px 10px; min-width: 70px; }
-}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
 </style>
 </head>
 <body>
-<div id="app">
-  <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:#666;font-family:serif;">
-    Đang khởi tạo...
+
+<!-- LOGIN (visible immediately) -->
+<div id="loginScreen">
+  <canvas id="starsCanvas"></canvas>
+  <svg class="pixel-hills" viewBox="0 0 800 80" preserveAspectRatio="none">
+    <rect x="0" y="40" width="800" height="40" fill="#0d1f0d"/>
+    <polygon points="0,40 70,8 140,40" fill="#112211"/>
+    <polygon points="90,40 200,0 310,40" fill="#143014"/>
+    <polygon points="230,40 360,4 490,40" fill="#0d1f0d"/>
+    <polygon points="420,40 510,10 600,40" fill="#152815"/>
+    <polygon points="560,40 680,2 800,40" fill="#112211"/>
+    <rect x="295" y="20" width="26" height="20" fill="#0a0f0a"/>
+    <rect x="291" y="14" width="7" height="9" fill="#0a0f0a"/>
+    <rect x="300" y="14" width="7" height="9" fill="#0a0f0a"/>
+    <rect x="309" y="14" width="7" height="9" fill="#0a0f0a"/>
+    <rect x="555" y="23" width="22" height="17" fill="#080c08"/>
+    <rect x="551" y="17" width="6" height="8" fill="#080c08"/>
+    <rect x="560" y="17" width="6" height="8" fill="#080c08"/>
+    <rect x="569" y="17" width="6" height="8" fill="#080c08"/>
+  </svg>
+  <div class="scanlines"></div>
+  <div class="login-box pxb">
+    <span class="gt1">CHIẾN TRANH</span>
+    <span class="gt2">⚔️ &amp; ☮️</span>
+    <span class="gt3">HÒA BÌNH</span>
+    <span class="hero">🏰</span>
+    <div class="blink">▶ PRESS START TO PLAY ◀</div>
+    <button class="gbtn" id="btnLogin">
+      <svg class="gico" viewBox="0 0 48 48"><path fill="#4285F4" d="M46.5 24.5c0-1.5-.1-3-.4-4.5H24v8.5h12.7c-.6 3-2.3 5.6-4.9 7.3v6h7.9c4.6-4.3 7.8-10.6 7.8-17.3z"/><path fill="#34A853" d="M24 47c6.5 0 11.9-2.1 15.8-5.7l-7.9-6c-2.1 1.4-4.8 2.3-7.9 2.3-6.1 0-11.2-4.1-13-9.6H2.8v6.2C6.7 42.6 14.8 47 24 47z"/><path fill="#FBBC04" d="M11 28c-.5-1.4-.7-2.9-.7-4.5s.3-3.1.7-4.5v-6.2H2.8C1 16.4 0 20.1 0 24s1 7.6 2.8 10.2L11 28z"/><path fill="#EA4335" d="M24 9.5c3.4 0 6.5 1.2 8.9 3.5l6.6-6.6C35.9 2.5 30.4 0 24 0 14.8 0 6.7 4.4 2.8 10.8l8.2 6.2c1.8-5.5 6.9-7.5 13-7.5z"/></svg>
+      ĐĂNG NHẬP VỚI GOOGLE
+    </button>
+    <div class="lnote">★ Tên quốc gia mặc định = tên Gmail ★</div>
+    <div class="army"><span>⚔️</span><span>🛡️</span><span>🏹</span></div>
   </div>
 </div>
+
+<!-- CIV SELECT -->
+<div id="civScreen" class="hidden">
+  <div class="civ-wrap">
+    <div class="ctitle pxb-gold" style="padding:10px;background:var(--panel);margin-bottom:16px">⚔ CHỌN NỀN VĂN MINH ⚔</div>
+    <div id="civGreet" class="csub"></div>
+    <div class="cgrid" id="civGrid"></div>
+  </div>
+</div>
+
+<!-- GAME -->
+<div id="gameScreen" class="hidden">
+  <div class="hud">
+    <img id="hav" class="hav" src="" alt="">
+    <div><div class="hnm" id="hnm" title="Click để đổi tên"></div><div class="hcv" id="hcv"></div></div>
+    <div class="hdiv"></div>
+    <div class="hres" id="hres"></div>
+    <div class="svr">
+      <button class="sb on" data-s="vn1">VN1</button>
+      <button class="sb" data-s="vn2">VN2</button>
+    </div>
+    <button class="lob" id="btnLogout">EXIT</button>
+  </div>
+  <div class="gbody">
+    <div id="mapWrap">
+      <canvas id="mapCanvas"></canvas>
+      <canvas id="minimap" width="120" height="90"></canvas>
+      <div id="coords">X:0 Y:0</div>
+    </div>
+    <div id="sidebar">
+      <div class="stabs">
+        <button class="stab on" data-t="tile">🗺MAP</button>
+        <button class="stab" data-t="build">🏗BUILD</button>
+        <button class="stab" data-t="world">🌍WORLD</button>
+        <button class="stab" data-t="log">📜LOG</button>
+      </div>
+      <div class="sbody">
+        <div class="spanel on" id="tabTile"><div id="tileInfo" style="font-size:.45rem;color:var(--dim);text-align:center;padding:18px 0">Click ô trên map để xem</div></div>
+        <div class="spanel" id="tabBuild"><div id="bldList"></div></div>
+        <div class="spanel" id="tabWorld"><div id="worldList" style="font-size:.45rem;color:var(--dim);text-align:center;padding:16px 0">Đang tải...</div></div>
+        <div class="spanel" id="tabLog"><div id="combatLog"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="modal" class="hidden">
+  <div class="mbox">
+    <span class="mico" id="mIco">❓</span>
+    <div class="mtit" id="mTit"></div>
+    <div class="mmsg" id="mMsg"></div>
+    <div class="mbtns" id="mBtns"></div>
+  </div>
+</div>
+<div id="toast" class="fade"></div>
+
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import{getAnalytics}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics.js";
+import{getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import{getDatabase,ref,set,get,push,serverTimestamp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+const app=initializeApp({apiKey:"AIzaSyCDQsJ_NrGK5ouRLS7vFr55OBZQ0nKhHSk",authDomain:"vietnam-life-game.firebaseapp.com",databaseURL:"https://vietnam-life-game-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"vietnam-life-game",storageBucket:"vietnam-life-game.firebasestorage.app",messagingSenderId:"134954120781",appId:"1:134954120781:web:d7f762adb80bfce3140e04",measurementId:"G-39VPPE1F9T"});
+getAnalytics(app);
+const auth=getAuth(app),db=getDatabase(app),prov=new GoogleAuthProvider();
+
+/* ── TILE TYPES ── */
+const T={GRASS:0,FOREST:1,MOUNTAIN:2,OIL:3,URANIUM:4,WATER:5,HOME:6,ENEMY:7,ROAD:8};
+const TILE_SIZE=48,COLS=36,ROWS=28;
+const TC={
+  [T.GRASS]:   {n:'Đồng cỏ',   icon:'🌿',c:['#2d5a1b','#3a7a22'],farm:null,  build:true},
+  [T.FOREST]:  {n:'Rừng',       icon:'🌲',c:['#1a4010','#244d14'],farm:'wood', build:false},
+  [T.MOUNTAIN]:{n:'Núi đá',     icon:'⛰️',c:['#4a4a5a','#5a5a6a'],farm:'iron', build:false},
+  [T.OIL]:     {n:'Mỏ Dầu',    icon:'🛢️',c:['#14141e','#1c1c2a'],farm:'oil',  build:false},
+  [T.URANIUM]: {n:'Quặng Uranium',icon:'☢️',c:['#200828','#2e0e40'],farm:'uranium',build:false},
+  [T.WATER]:   {n:'Sông / Điện',icon:'💧',c:['#08203a','#0d2e50'],farm:'electricity',build:false},
+  [T.HOME]:    {n:'Thành của bạn',icon:'🏰',c:['#1e1850','#2a2268'],farm:null,build:false},
+  [T.ENEMY]:   {n:'Thành địch', icon:'🏯',c:['#2a0808','#3c1010'],farm:null,  build:false},
+  [T.ROAD]:    {n:'Con đường',  icon:'🛤️',c:['#2a2418','#342e20'],farm:null,  build:false},
+};
+const RI={oil:'🛢️',wood:'🪵',gold:'💰',iron:'⚙️',aluminum:'🔩',uranium:'☢️',electricity:'⚡'};
+const RN={oil:'Dầu',wood:'Gỗ',gold:'Vàng',iron:'Sắt',aluminum:'Nhôm',uranium:'Uranium',electricity:'Điện'};
+const CIVS={
+  dragon:{id:'dragon',n:'Rồng Quốc 🐉',d:'Sát thương +10%',bonus:{dmg:.10}},
+  fairy: {id:'fairy', n:'Tiên Quốc 🧚',d:'Farm nhanh +20%',bonus:{farm:.20}},
+  viet:  {id:'viet',  n:'Việt Quốc 🌿',d:'DMG+5% Farm+10% Xây+5%',bonus:{dmg:.05,farm:.10,build:.05}},
+  usa:   {id:'usa',   n:'Mỹ Quốc 🦅', d:'Phản đòn 15%',bonus:{counter:.15}},
+};
+const BLDS=[
+  {id:'barracks',n:'Doanh Trại',  icon:'⚔️',cost:{wood:100,iron:50},  troop:50, cat:'mil',d:'+50 quân'},
+  {id:'wall',    n:'Tường Thành', icon:'🧱',cost:{iron:80,wood:80},   def:.10,  cat:'mil',d:'+10% phòng thủ'},
+  {id:'factory', n:'Xưởng Vũ Khí',icon:'🏭',cost:{iron:200,aluminum:150,oil:80},dmg:.05,cat:'mil',d:'+5% sát thương'},
+  {id:'missile', n:'Tên Lửa',     icon:'🚀',cost:{iron:300,aluminum:200,uranium:50},dmg:.15,cat:'mil',d:'+15% sát thương'},
+  {id:'fw',      n:'Giếng Dầu',   icon:'🛢️',cost:{iron:60,aluminum:30},prod:{oil:2},cat:'prod',d:'+2 dầu/ph'},
+  {id:'fwd',     n:'Xưởng Gỗ',    icon:'🪵',cost:{gold:40},prod:{wood:3},cat:'prod',d:'+3 gỗ/ph'},
+  {id:'fg',      n:'Mỏ Vàng',     icon:'💰',cost:{iron:80},prod:{gold:1},cat:'prod',d:'+1 vàng/ph'},
+  {id:'fi',      n:'Lò Sắt',      icon:'⚙️',cost:{wood:60,gold:20},prod:{iron:2},cat:'prod',d:'+2 sắt/ph'},
+  {id:'housing', n:'Khu Dân Cư',  icon:'🏘️',cost:{wood:100,gold:50},pop:200,cat:'pop',d:'+200 dân'},
+  {id:'school',  n:'Trường Học',  icon:'🏫',cost:{wood:80,gold:60},edu:5,cat:'dev',d:'+5 giáo dục'},
+  {id:'research',n:'Viện NC',     icon:'🔬',cost:{gold:200,aluminum:80,electricity:30},tech:10,cat:'dev',d:'+10 công nghệ'},
+];
+
+/* ── STATE ── */
+let user=null,pd=null,srv='vn1';
+let map=null,camX=0,camY=0,drag={},selTile=null;
+let animTroops=[],battles=[];
+let prodTimer=null;
+const canvas=document.getElementById('mapCanvas');
+const ctx=canvas.getContext('2d');
+ctx.imageSmoothingEnabled=false;
+
+/* ── STAR FIELD ── */
+(()=>{
+  const c=document.getElementById('starsCanvas');
+  if(!c)return;
+  const r=()=>{c.width=window.innerWidth;c.height=window.innerHeight};
+  r();window.addEventListener('resize',r);
+  const cx=c.getContext('2d');
+  const S=Array.from({length:100},()=>({x:Math.random(),y:Math.random(),s:Math.random()*2+1,t:Math.random()*Math.PI*2}));
+  let id;function draw(){cx.clearRect(0,0,c.width,c.height);S.forEach(s=>{s.t+=.02;cx.fillStyle=`rgba(255,255,255,${.2+.7*Math.abs(Math.sin(s.t))})`;cx.fillRect(s.x*c.width|0,s.y*c.height|0,s.s,s.s)});id=requestAnimationFrame(draw)}
+  draw();
+  new MutationObserver(()=>{if(document.getElementById('loginScreen').classList.contains('hidden'))cancelAnimationFrame(id)}).observe(document.getElementById('loginScreen'),{attributes:true});
+})();
+
+/* ── MAP GEN ── */
+function genMap(){
+  const m=[];
+  for(let r=0;r<ROWS;r++){m[r]=[];for(let c=0;c<COLS;c++){const n=n2(c/7,r/7);if(n<-.55)m[r][c]=T.WATER;else if(n<-.2)m[r][c]=T.FOREST;else if(n>.52)m[r][c]=T.MOUNTAIN;else m[r][c]=T.GRASS;}}
+  [[T.FOREST,9],[T.MOUNTAIN,6],[T.OIL,5],[T.WATER,5],[T.URANIUM,3]].forEach(([t,n])=>{
+    for(let i=0;i<n;i++){const cx=2+Math.floor(Math.random()*(COLS-4)),cy=2+Math.floor(Math.random()*(ROWS-4));for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){const rr=cy+dr,cc=cx+dc;if(rr>=0&&rr<ROWS&&cc>=0&&cc<COLS&&m[rr][cc]===T.GRASS)m[rr][cc]=t;}}
+  });
+  const hx=COLS/2|0,hy=ROWS/2|0;
+  for(let c=hx-8;c<hx+8;c++)if(m[hy][c]===T.GRASS||m[hy][c]===T.FOREST||m[hy][c]===T.MOUNTAIN)m[hy][c]=T.ROAD;
+  for(let r=hy-8;r<hy+8;r++)if(m[r][hx]===T.GRASS||m[r][hx]===T.FOREST||m[r][hx]===T.MOUNTAIN)m[r][hx]=T.ROAD;
+  m[hy][hx]=T.HOME;m[hy][hx-1]=T.GRASS;m[hy][hx+1]=T.GRASS;m[hy-1][hx]=T.GRASS;m[hy+1][hx]=T.GRASS;
+  // scatter enemy camps
+  const epos=[[4,4],[COLS-5,4],[4,ROWS-5],[COLS-5,ROWS-5],[8,ROWS/2|0],[COLS-9,ROWS/2|0]];
+  epos.forEach(([ec,er])=>{if(er>=0&&er<ROWS&&ec>=0&&ec<COLS)m[er][ec]=T.ENEMY;});
+  return m;
+}
+function n2(x,y){const h=Math.sin(x*127.1+y*311.7)*43758.5453,h2=Math.sin(x*269.5+y*183.3)*43758.5453;return Math.sin((h-Math.floor(h))*2+(h2-Math.floor(h2)));}
+
+/* ── CANVAS RESIZE ── */
+function resizeCvs(){
+  const w=document.getElementById('mapWrap');
+  if(!w)return;
+  canvas.width=w.clientWidth||640;canvas.height=w.clientHeight||400;
+  clampCam();
+}
+function clampCam(){
+  camX=Math.max(0,Math.min(camX,Math.max(0,COLS*TILE_SIZE-canvas.width)));
+  camY=Math.max(0,Math.min(camY,Math.max(0,ROWS*TILE_SIZE-canvas.height)));
+}
+
+/* ── DRAW TILE ── */
+function drawTile(tx,ty,sx,sy,sz,sel){
+  const t=map?.[ty]?.[tx]??T.GRASS,cfg=TC[t]??TC[T.GRASS];
+  ctx.fillStyle=cfg.c[0];ctx.fillRect(sx,sy,sz,sz);
+  ctx.fillStyle=cfg.c[1]||cfg.c[0];
+  if(t===T.GRASS){for(let i=0;i<4;i++){ctx.fillRect(sx+3+(tx*7+i*11)%(sz-6),sy+3+(ty*13+i*5)%(sz-6),3,3);}}
+  else if(t===T.FOREST){ctx.fillRect(sx+sz*.35,sy+sz*.08,sz*.3,sz*.7);ctx.fillStyle='#3a7a1a';ctx.fillRect(sx+sz*.15,sy+sz*.2,sz*.7,sz*.55);ctx.fillStyle='#2d6014';ctx.fillRect(sx+sz*.28,sy+sz*.1,sz*.44,sz*.3);}
+  else if(t===T.MOUNTAIN){ctx.fillStyle=cfg.c[1];ctx.beginPath();ctx.moveTo(sx+sz*.5,sy+sz*.08);ctx.lineTo(sx+sz*.06,sy+sz*.9);ctx.lineTo(sx+sz*.94,sy+sz*.9);ctx.closePath();ctx.fill();ctx.fillStyle='#ccd0e0';ctx.beginPath();ctx.moveTo(sx+sz*.5,sy+sz*.08);ctx.lineTo(sx+sz*.36,sy+sz*.35);ctx.lineTo(sx+sz*.64,sy+sz*.35);ctx.closePath();ctx.fill();}
+  else if(t===T.WATER){ctx.fillStyle='#0d3358';for(let i=0;i<3;i++){ctx.fillRect(sx+2,sy+sz*.2+i*sz*.25,sz-4,sz*.1);}ctx.fillStyle='#2255aa44';ctx.fillRect(sx,sy,sz,sz);}
+  else if(t===T.OIL){ctx.fillStyle='#0a0a14';ctx.fillRect(sx+2,sy+2,sz-4,sz-4);ctx.fillStyle='#2a2a40';for(let i=0;i<3;i++)ctx.fillRect(sx+sz*.3,sy+sz*.15+i*sz*.2,sz*.4,sz*.1);}
+  else if(t===T.URANIUM){ctx.fillStyle='#660099';ctx.beginPath();ctx.arc(sx+sz*.5,sy+sz*.5,sz*.35,0,Math.PI*2);ctx.fill();ctx.fillStyle='#aa00ff';ctx.fillRect(sx+sz*.47,sy+sz*.12,sz*.06,sz*.76);ctx.fillRect(sx+sz*.12,sy+sz*.47,sz*.76,sz*.06);}
+  else if(t===T.HOME){
+    ctx.fillStyle='#3322aa';ctx.fillRect(sx+sz*.15,sy+sz*.28,sz*.7,sz*.65);
+    ctx.fillStyle='#4433cc';ctx.fillRect(sx+sz*.1,sy+sz*.15,sz*.2,sz*.25);ctx.fillRect(sx+sz*.4,sy+sz*.1,sz*.2,sz*.25);ctx.fillRect(sx+sz*.7,sy+sz*.15,sz*.2,sz*.25);
+    ctx.fillStyle='#ffdd00';ctx.fillRect(sx+sz*.42,sy+sz*.55,sz*.16,sz*.35);
+    ctx.fillStyle='#111133';ctx.fillRect(sx+sz*.12,sy+sz*.17,sz*.12,sz*.12);ctx.fillRect(sx+sz*.43,sy+sz*.12,sz*.14,sz*.1);ctx.fillRect(sx+sz*.72,sy+sz*.17,sz*.12,sz*.12);
+    ctx.fillStyle='#ffaa00';ctx.fillRect(sx+sz*.44,sy+sz*.4,sz*.12,sz*.14);
+  }
+  else if(t===T.ENEMY){
+    ctx.fillStyle='#550000';ctx.fillRect(sx+sz*.12,sy+sz*.25,sz*.76,sz*.7);
+    ctx.fillStyle='#880000';ctx.fillRect(sx+sz*.1,sy+sz*.12,sz*.2,sz*.22);ctx.fillRect(sx+sz*.4,sy+sz*.07,sz*.2,sz*.22);ctx.fillRect(sx+sz*.7,sy+sz*.12,sz*.2,sz*.22);
+    ctx.fillStyle='#ff0000';ctx.fillRect(sz*.45+sx,sy+sz*.08,sz*.1,sz*.2);ctx.fillRect(sz*.38+sx,sy+sz*.14,sz*.24,sz*.08);
+  }
+  else if(t===T.ROAD){ctx.fillStyle='#3a3226';ctx.fillRect(sx,sy,sz,sz);ctx.fillStyle='#28231a';for(let i=0;i<3;i++)ctx.fillRect(sx+sz*.05+i*sz*.3,sy+sz*.45,sz*.2,sz*.1);}
+  // Building on tile
+  const bk=`${tx}_${ty}`,bi=pd?.buildings?.[bk];
+  if(bi){const bd=BLDS.find(b=>b.id===bi);if(bd){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(sx+2,sy+2,sz-4,sz-4);ctx.font=`${sz*.42}px serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(bd.icon,sx+sz*.5,sy+sz*.52);}}
+  // Farm overlay
+  if(pd?.farmingZone&&pd.farmingZone.tx===tx&&pd.farmingZone.ty===ty){ctx.fillStyle='rgba(0,255,120,.18)';ctx.fillRect(sx+1,sy+1,sz-2,sz-2);}
+  // Grid
+  ctx.strokeStyle='rgba(0,0,0,.3)';ctx.lineWidth=1;ctx.strokeRect(sx+.5,sy+.5,sz-1,sz-1);
+  // Selected
+  if(sel){ctx.strokeStyle='#ffd700';ctx.lineWidth=3;ctx.strokeRect(sx+1.5,sy+1.5,sz-3,sz-3);ctx.fillStyle='rgba(255,215,0,.13)';ctx.fillRect(sx+2,sy+2,sz-4,sz-4);}
+}
+
+/* ── DRAW LOOP ── */
+let raf=null;
+function drawFrame(){
+  if(!map){raf=requestAnimationFrame(drawFrame);return}
+  const W=canvas.width,H=canvas.height;
+  ctx.clearRect(0,0,W,H);
+  const stX=Math.floor(camX/TILE_SIZE),stY=Math.floor(camY/TILE_SIZE);
+  const enX=Math.min(COLS-1,Math.ceil((camX+W)/TILE_SIZE));
+  const enY=Math.min(ROWS-1,Math.ceil((camY+H)/TILE_SIZE));
+  for(let ty=stY;ty<=enY;ty++)for(let tx=stX;tx<=enX;tx++)
+    drawTile(tx,ty,tx*TILE_SIZE-camX,ty*TILE_SIZE-camY,TILE_SIZE,selTile&&selTile.tx===tx&&selTile.ty===ty);
+  // Troops
+  animTroops.forEach(tr=>{
+    const sx=tr.x*TILE_SIZE-camX+TILE_SIZE*.28,sy=tr.y*TILE_SIZE-camY+TILE_SIZE*.2;
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(sx+2,sy+2,TILE_SIZE*.44,TILE_SIZE*.44);
+    ctx.fillStyle=tr.col||'#00ff88';ctx.fillRect(sx,sy,TILE_SIZE*.44,TILE_SIZE*.44);
+    ctx.fillStyle='#fff';ctx.fillRect(sx+TILE_SIZE*.42,sy-TILE_SIZE*.18,3,TILE_SIZE*.18);
+    ctx.fillStyle=tr.col||'#00ff88';ctx.fillRect(sx+TILE_SIZE*.42,sy-TILE_SIZE*.18,9,5);
+    ctx.font='bold 7px monospace';ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(tr.n||'',sx+TILE_SIZE*.22,sy+TILE_SIZE*.3);
+  });
+  // Battles
+  battles=battles.filter(b=>Date.now()<b.end);
+  battles.forEach(b=>{
+    const bx=b.x*TILE_SIZE-camX+TILE_SIZE*.5,by=b.y*TILE_SIZE-camY+TILE_SIZE*.5;
+    const r=TILE_SIZE*.28+Math.sin(Date.now()/180)*TILE_SIZE*.1;
+    ctx.save();ctx.strokeStyle='#ff1744';ctx.lineWidth=2;ctx.setLineDash([4,3]);
+    ctx.beginPath();ctx.arc(bx,by,r,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+    ctx.font='15px serif';ctx.textAlign='center';ctx.fillText('⚔️',bx,by+5);ctx.restore();
+  });
+  drawMinimap();
+  raf=requestAnimationFrame(drawFrame);
+}
+
+function drawMinimap(){
+  const mc=document.getElementById('minimap');if(!mc||!map)return;
+  mc.width=120;mc.height=90;
+  const mc2=mc.getContext('2d');
+  const tw=120/COLS,th=90/ROWS;
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){mc2.fillStyle=TC[map[r][c]]?.c[0]||'#1a2a1a';mc2.fillRect(c*tw,r*th,Math.ceil(tw),Math.ceil(th));}
+  mc2.strokeStyle='#ffd700';mc2.lineWidth=1;
+  mc2.strokeRect(camX/TILE_SIZE*tw,camY/TILE_SIZE*th,canvas.width/TILE_SIZE*tw,canvas.height/TILE_SIZE*th);
+  mc2.fillStyle='#4488ff';mc2.fillRect(COLS/2*tw-2,ROWS/2*th-2,5,5);
+}
+
+/* ── MAP EVENTS ── */
+function setupMapEvents(){
+  const wrap=document.getElementById('mapWrap');
+  wrap.onmousedown=e=>{if(e.button)return;drag={x:e.clientX,y:e.clientY,cx:camX,cy:camY,m:false};wrap.style.cursor='grabbing'};
+  window.onmousemove=e=>{
+    if(!drag.x)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(Math.abs(dx)>4||Math.abs(dy)>4)drag.m=true;
+    if(drag.m){camX=drag.cx-dx;camY=drag.cy-dy;clampCam();}
+    const rect=canvas.getBoundingClientRect();
+    const tx=Math.floor((e.clientX-rect.left+camX)/TILE_SIZE),ty=Math.floor((e.clientY-rect.top+camY)/TILE_SIZE);
+    document.getElementById('coords').textContent=`X:${tx} Y:${ty}`;
+  };
+  window.onmouseup=e=>{
+    if(e.button)return;
+    if(!drag.m){const rect=canvas.getBoundingClientRect();const tx=Math.floor((e.clientX-rect.left+camX)/TILE_SIZE),ty=Math.floor((e.clientY-rect.top+camY)/TILE_SIZE);if(tx>=0&&tx<COLS&&ty>=0&&ty<ROWS)onTileClick(tx,ty);}
+    drag={};wrap.style.cursor='crosshair';
+  };
+  let t0=null;
+  wrap.addEventListener('touchstart',e=>{if(e.touches.length===1)t0={x:e.touches[0].clientX,y:e.touches[0].clientY,cx:camX,cy:camY,m:false};},{passive:true});
+  wrap.addEventListener('touchmove',e=>{if(!t0||e.touches.length!==1)return;const dx=e.touches[0].clientX-t0.x,dy=e.touches[0].clientY-t0.y;if(Math.abs(dx)>5||Math.abs(dy)>5)t0.m=true;camX=t0.cx-dx;camY=t0.cy-dy;clampCam();},{passive:true});
+  wrap.addEventListener('touchend',e=>{if(t0&&!t0.m&&e.changedTouches.length===1){const rect=canvas.getBoundingClientRect();const tx=Math.floor((e.changedTouches[0].clientX-rect.left+camX)/TILE_SIZE),ty=Math.floor((e.changedTouches[0].clientY-rect.top+camY)/TILE_SIZE);if(tx>=0&&tx<COLS&&ty>=0&&ty<ROWS)onTileClick(tx,ty);}t0=null;});
+  wrap.addEventListener('wheel',e=>{camX+=e.deltaX*.6;camY+=e.deltaY*.6;clampCam();e.preventDefault();},{passive:false});
+  document.getElementById('minimap').onclick=e=>{const rect=document.getElementById('minimap').getBoundingClientRect();camX=(e.clientX-rect.left)/120*COLS*TILE_SIZE-canvas.width/2;camY=(e.clientY-rect.top)/90*ROWS*TILE_SIZE-canvas.height/2;clampCam();};
+}
+
+/* ── TILE CLICK ── */
+function onTileClick(tx,ty){
+  selTile={tx,ty};
+  openTab('tile');
+  renderTileInfo(tx,ty);
+}
+
+/* ── TILE INFO ── */
+function renderTileInfo(tx,ty){
+  const t=map?.[ty]?.[tx]??T.GRASS,cfg=TC[t]??TC[T.GRASS];
+  const bk=`${tx}_${ty}`,bi=pd?.buildings?.[bk],bd=bi?BLDS.find(b=>b.id===bi):null;
+  const fz=pd?.farmingZone,isF=fz&&fz.tx===tx&&fz.ty===ty;
+  let h=`<div class="tcard pxb"><span class="ticon">${cfg.icon}</span><div class="tname">[${tx},${ty}] ${cfg.n}</div><div class="tdesc">`;
+  if(bd)h+=`Công trình: <span style="color:var(--gold)">${bd.icon}${bd.n}</span><br>`;
+  if(cfg.farm)h+=`Tài nguyên: <span style="color:var(--cyan)">${RI[cfg.farm]} ${RN[cfg.farm]}</span><br>`;
+  if(cfg.build)h+=`<span style="color:var(--green)">✓ Có thể xây</span>`;
+  if(t===T.HOME)h+=`<span style="color:var(--gold)">🏰 Thành của bạn</span>`;
+  if(t===T.ENEMY)h+=`<span style="color:var(--red)">⚔ Căn cứ địch</span>`;
+  h+=`</div><div class="tbtns">`;
+  if(cfg.farm&&!isF&&!fz){
+    h+=`<div class="trow" style="margin-bottom:5px"><label>Quân:</label><input class="pinput" id="ftInput" type="number" value="${Math.min(20,pd?.homeTroops||0)}" min="1" max="${pd?.homeTroops||0}" style="width:62px"></div>`;
+    h+=`<button class="pbtn g wide" onclick="gFarm(${tx},${ty})">⛏️ GỬI QUÂN FARM</button>`;
+  }
+  if(isF){
+    const el=Math.floor((Date.now()-(fz.start||Date.now()))/1000/60);
+    const rate=farmRate(tx,ty),fb=1+(CIVS[pd.civ]?.bonus?.farm||0);
+    h+=`<div class="farming-status">⛏️ Đang farm ${RN[cfg.farm]}<br>Quân: ${fz.troops} · ${el} phút<br>Ước tính: +${Math.floor(rate*fb*el)} ${RN[cfg.farm]}</div>`;
+    h+=`<button class="pbtn gold wide" onclick="gRecall()">📥 THU HỒI QUÂN</button>`;
+  }
+  if(fz&&!isF&&cfg.farm)h+=`<div style="font-size:.4rem;color:var(--red)">⚠️ Đang farm nơi khác</div>`;
+  if(cfg.build&&!bi)h+=`<button class="pbtn wide" style="margin-top:4px" onclick="openBuildAt(${tx},${ty})">🏗️ XÂY DỰNG TẠI ĐÂY</button>`;
+  if(t===T.ENEMY)h+=`<button class="pbtn r wide" onclick="atkTile(${tx},${ty})">⚔️ TẤN CÔNG</button>`;
+  h+=`</div></div>`;
+  document.getElementById('tileInfo').innerHTML=h;
+}
+
+function farmRate(tx,ty){const t=map[ty][tx],r={wood:4,iron:3,oil:3,uranium:1,electricity:4,gold:2};return r[TC[t]?.farm]||2;}
+
+/* ── TROOP ANIM ── */
+function spawnTroop(fx,fy,tx,ty,col,n){
+  const obj={x:fx,y:fy,tx,ty,col,n,done:false};animTroops.push(obj);
+  const s=Date.now(),d=1400;
+  (function step(){const p=Math.min(1,(Date.now()-s)/d);obj.x=fx+(tx-fx)*p;obj.y=fy+(ty-fy)*p;if(p<1)requestAnimationFrame(step);})();
+}
+function removeTroop(tx,ty){animTroops=animTroops.filter(t=>!(t.tx===tx&&t.ty===ty));}
+
+/* ── GAME ACTIONS ── */
+window.gFarm=async(tx,ty)=>{
+  const n=parseInt(document.getElementById('ftInput')?.value||10);
+  if(!n||n<1){toast('❌ Số quân không hợp lệ!');return}
+  if(n>(pd.homeTroops||0)){toast(`❌ Chỉ có ${pd.homeTroops} quân ở nhà!`);return}
+  if(pd.farmingZone){toast('⚠️ Đang farm nơi khác! Thu hồi trước.');return}
+  const res=TC[map[ty][tx]]?.farm;if(!res){toast('❌ Không thể farm ở đây!');return}
+  pd.homeTroops-=n;pd.farmingZone={tx,ty,troops:n,res,start:Date.now()};
+  spawnTroop(COLS/2,ROWS/2,tx,ty,'#00e676',n);
+  await save();toast(`✅ ${n} quân đến ${RN[res]}!`);
+  renderTileInfo(tx,ty);updateHUD();
+};
+
+window.gRecall=async()=>{
+  if(!pd?.farmingZone){toast('Không có quân đang farm!');return}
+  const fz=pd.farmingZone,el=(Date.now()-fz.start)/1000/60;
+  const rate=farmRate(fz.tx,fz.ty),fb=1+(CIVS[pd.civ]?.bonus?.farm||0);
+  const gained=Math.floor(rate*fb*el);
+  pd.resources[fz.res]=(pd.resources[fz.res]||0)+gained;
+  pd.homeTroops=(pd.homeTroops||0)+fz.troops;
+  removeTroop(fz.tx,fz.ty);
+  const fzRef={...fz};pd.farmingZone=null;
+  await save();toast(`📥 Thu về +${gained} ${RI[fzRef.res]}${RN[fzRef.res]}!`);
+  if(selTile)renderTileInfo(selTile.tx,selTile.ty);
+  updateHUD();
+};
+
+let buildAt=null;
+window.openBuildAt=(tx,ty)=>{buildAt={tx,ty};openTab('build');renderBldList();};
+
+window.gBuild=async(bid)=>{
+  const b=BLDS.find(x=>x.id===bid);if(!b)return;
+  for(const[r,a]of Object.entries(b.cost)){if((pd.resources[r]||0)<a){toast(`❌ Thiếu ${RN[r]}!`);return}}
+  for(const[r,a]of Object.entries(b.cost))pd.resources[r]-=a;
+  if(buildAt){pd.buildings=pd.buildings||{};pd.buildings[`${buildAt.tx}_${buildAt.ty}`]=bid;buildAt=null;}
+  if(b.pop)pd.population=(pd.population||1000)+b.pop;
+  if(b.edu)pd.edu=(pd.edu||0)+b.edu;
+  if(b.tech)pd.tech=(pd.tech||0)+b.tech;
+  if(b.troop){pd.troops=(pd.troops||0)+b.troop;pd.homeTroops=(pd.homeTroops||0)+b.troop;}
+  await save();toast(`✅ Xây ${b.icon}${b.n}!`);renderBldList();updateHUD();
+};
+
+function getDmgBonus(){
+  let b=CIVS[pd.civ]?.bonus?.dmg||0;
+  b+=Object.values(pd.buildings||{}).filter(v=>v==='factory').length*.05;
+  b+=Object.values(pd.buildings||{}).filter(v=>v==='missile').length*.15;
+  return b;
+}
+function getDefBonus(p){return Object.values(p.buildings||{}).filter(v=>v==='wall').length*.10;}
+
+window.atkTile=async(tx,ty)=>{
+  showModal('⚔️',`TẤN CÔNG [${tx},${ty}]?`,`Thắng: cướp 10% TN\nThua: mất 10% TN\nQuân nhà: ${pd.homeTroops||0}`,[
+    {l:'⚔️ ĐÁNH!',c:'r',fn:async()=>{
+      closeModal();
+      battles.push({x:tx,y:ty,end:Date.now()+3500});
+      const myP=(pd.homeTroops||0)*(1+getDmgBonus());
+      const enP=25+Math.random()*50;
+      const won=myP>enP;
+      if(won){const g=15+Math.floor(Math.random()*35);pd.resources.gold=(pd.resources.gold||0)+g;pd.wins=(pd.wins||0)+1;await save();addLog(`WIN [${tx},${ty}] +${g}💰`,true);toast(`🏆 Thắng! +${g} vàng`);}
+      else{for(const r of Object.keys(pd.resources))pd.resources[r]=Math.max(0,Math.floor((pd.resources[r]||0)*.9));pd.losses=(pd.losses||0)+1;await save();addLog(`LOSE [${tx},${ty}] -10%TN`,false);toast('💀 Thua! Mất 10% TN');}
+      updateHUD();
+    }},
+    {l:'HỦY',c:'',fn:closeModal}
+  ]);
+};
+
+window.atkPlayer=async(uid,name)=>{
+  if(!(pd?.homeTroops>0)){toast('❌ Không đủ quân!');return}
+  showModal('⚔️',`TẤN CÔNG ${name}?`,`Thắng: cướp 10% TN địch\nThua: mất 10% TN của bạn\nQuân nhà: ${pd.homeTroops}`,[
+    {l:'⚔️ ĐÁNH!',c:'r',fn:async()=>{
+      closeModal();
+      const snap=await get(ref(db,`players/${uid}`));if(!snap.exists()){toast('Target không còn!');return}
+      const tg=snap.val();
+      const myP=(pd.homeTroops||0)*(1+getDmgBonus());
+      const tgP=(tg.homeTroops||50)*(1+getDefBonus(tg));
+      const won=myP>tgP;
+      if(won){
+        const stolen={};
+        for(const r of Object.keys(pd.resources)){const a=Math.floor((tg.resources?.[r]||0)*.10);stolen[r]=a;pd.resources[r]=(pd.resources[r]||0)+a;tg.resources=tg.resources||{};tg.resources[r]=Math.max(0,(tg.resources[r]||0)-a);}
+        pd.wins=(pd.wins||0)+1;tg.losses=(tg.losses||0)+1;
+        const ctr=CIVS[tg.civ]?.bonus?.counter||0;if(ctr)pd.homeTroops=Math.max(0,pd.homeTroops-Math.floor(pd.homeTroops*ctr));
+        await save();await set(ref(db,`players/${uid}`),tg);
+        const tr=Object.entries(stolen).find(([,v])=>v>0);
+        addLog(`WIN vs ${name} +${tr?tr[1]+RI[tr[0]]:'TN'}`,true);toast(`🏆 Thắng vs ${name}!`);
+      } else {
+        for(const r of Object.keys(pd.resources))pd.resources[r]=Math.max(0,Math.floor((pd.resources[r]||0)*.9));
+        pd.losses=(pd.losses||0)+1;tg.wins=(tg.wins||0)+1;
+        await save();await set(ref(db,`players/${uid}`),tg);
+        addLog(`LOSE vs ${name} -10%TN`,false);toast(`💀 Thua vs ${name}!`);
+      }
+      updateHUD();await loadWorld();
+    }},
+    {l:'HỦY',c:'',fn:closeModal}
+  ]);
+};
+
+/* ── BUILD PANEL ── */
+function renderBldList(){
+  const cats=[['prod','⚒ Sản xuất'],['mil','⚔ Quân sự'],['pop','👥 Dân cư'],['dev','🔬 Phát triển']];
+  let h='';
+  if(buildAt)h+=`<div style="font-size:.42rem;color:var(--gold);margin-bottom:6px">📍 Xây tại [${buildAt.tx},${buildAt.ty}]</div>`;
+  cats.forEach(([cat,cn])=>{
+    const items=BLDS.filter(b=>b.cat===cat);if(!items.length)return;
+    h+=`<div class="bcat">${cn}</div>`;
+    items.forEach(b=>{
+      const cnt=Object.values(pd?.buildings||{}).filter(v=>v===b.id).length;
+      const ok=Object.entries(b.cost).every(([r,a])=>(pd?.resources?.[r]||0)>=a);
+      const ch=Object.entries(b.cost).map(([r,a])=>`<span class="${(pd?.resources?.[r]||0)>=a?'':'lk'}">${RI[r]}${a}</span>`).join(' ');
+      h+=`<div class="bitem${ok?'':' off'}" onclick="${ok?`gBuild('${b.id}')`:''}" title="${ok?'':'Không đủ tài nguyên'}">
+        <div class="bico">${b.icon}</div>
+        <div class="binfo">
+          <div class="bnm">${b.n}${cnt>0?`<span class="bcnt"> ×${cnt}</span>`:''}</div>
+          <div class="bdsc">${b.d||''}</div>
+          <div class="bcst">${ch}</div>
+        </div>
+      </div>`;
+    });
+  });
+  document.getElementById('bldList').innerHTML=h;
+}
+
+/* ── WORLD ── */
+async function loadWorld(){
+  const snap=await get(ref(db,'players'));
+  const el=document.getElementById('worldList');if(!el)return;
+  if(!snap.exists()){el.innerHTML='<div style="font-size:.42rem;color:var(--dim);padding:10px">Chưa có ai!</div>';return}
+  let h='';
+  snap.forEach(c=>{
+    const p=c.val(),cv=CIVS[p.civ]||CIVS.viet,me=p.uid===user.uid;
+    h+=`<div class="prow${me?' pxb-gold':''}">
+      <img class="pav" src="${p.photo||`https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}&size=22`}" alt="">
+      <div><div class="ppnm">${p.name}${me?' ★':''}</div><div class="ppcv">${cv.n}</div><div class="ppst">🏆${p.wins||0}W ⚔️${p.troops||0}Q 👥${(p.population||0).toLocaleString()}</div></div>
+      <div class="psep"></div>
+      ${!me?`<button class="pbtn r abtn" onclick="atkPlayer('${p.uid}','${p.name}')">⚔ATK</button>`:''}
+    </div>`;
+  });
+  el.innerHTML=h||'<div style="font-size:.42rem;color:var(--dim)">Chưa có ai!</div>';
+}
+
+/* ── LOG ── */
+let logs=[];
+function addLog(msg,win){
+  const t=new Date().toLocaleTimeString('vi',{hour:'2-digit',minute:'2-digit'});
+  logs.unshift({msg,win,t});if(logs.length>25)logs.pop();
+  const el=document.getElementById('combatLog');
+  if(el)el.innerHTML=logs.map(e=>`<div class="lent ${e.win?'lw':'ll'}"><span style="color:var(--dim)">${e.t}</span> ${e.win?'🏆':'💀'} ${e.msg}</div>`).join('');
+}
+
+/* ── HUD ── */
+function updateHUD(){
+  if(!pd)return;
+  document.getElementById('hnm').textContent=pd.name;
+  document.getElementById('hcv').textContent=CIVS[pd.civ]?.n||'';
+  document.getElementById('hav').src=pd.photo||`https://ui-avatars.com/api/?name=${encodeURIComponent(pd.name)}&size=28`;
+  const res=document.getElementById('hres');
+  res.innerHTML=['oil','wood','gold','iron','aluminum','uranium','electricity']
+    .map(r=>`<div class="rc">${RI[r]}<b>${Math.floor(pd.resources?.[r]||0)}</b></div>`).join('');
+  res.innerHTML+=`<div class="rc" style="color:var(--gold)">⚔️<b>${pd.homeTroops||0}</b></div>`;
+  res.innerHTML+=`<div class="rc" style="color:var(--purple)">🏅<b>${pd.wins||0}W</b></div>`;
+}
+
+/* ── PRODUCTION TICK ── */
+function startProd(){
+  if(prodTimer)clearInterval(prodTimer);
+  prodTimer=setInterval(async()=>{
+    if(!pd)return;
+    const now=Date.now(),el=(now-(pd.lastUpdate||now))/1000;
+    if(el<5)return;
+    const fb=1+(CIVS[pd.civ]?.bonus?.farm||0);
+    for(const b of BLDS){
+      if(!b.prod)continue;
+      const cnt=Object.values(pd.buildings||{}).filter(v=>v===b.id).length;if(!cnt)continue;
+      for(const[r,rt]of Object.entries(b.prod))pd.resources[r]=Math.min(99999,(pd.resources[r]||0)+rt*fb*cnt*el/60);
+    }
+    if(pd.farmingZone){const fz=pd.farmingZone,rt=farmRate(fz.tx,fz.ty);pd.resources[fz.res]=Math.min(99999,(pd.resources[fz.res]||0)+rt*fb*el/60);}
+    pd.lastUpdate=now;await save();updateHUD();
+    if(document.getElementById('tabBuild').classList.contains('on'))renderBldList();
+  },9000);
+}
+
+/* ── FIREBASE ── */
+async function save(){if(!pd||!user)return;pd.lastUpdate=Date.now();await set(ref(db,`players/${user.uid}`),pd);}
+
+async function loadPd(u,civId=null){
+  const snap=await get(ref(db,`players/${u.uid}`));
+  if(snap.exists()){
+    pd=snap.val();
+    const el=(Date.now()-(pd.lastUpdate||Date.now()))/1000;
+    if(el>10){const fb=1+(CIVS[pd.civ]?.bonus?.farm||0);for(const b of BLDS){if(!b.prod)continue;const cnt=Object.values(pd.buildings||{}).filter(v=>v===b.id).length;if(!cnt)continue;for(const[r,rt]of Object.entries(b.prod))pd.resources[r]=Math.min(99999,(pd.resources[r]||0)+rt*fb*cnt*el/60);}await save();}
+    return pd;
+  }
+  if(!civId)return null;
+  pd={uid:u.uid,name:u.displayName||u.email.split('@')[0],email:u.email,photo:u.photoURL||'',civ:civId,resources:{oil:500,wood:600,gold:400,iron:300,aluminum:100,uranium:0,electricity:200},population:1000,edu:0,tech:0,troops:100,homeTroops:100,buildings:{},farmingZone:null,wins:0,losses:0,lastUpdate:Date.now(),createdAt:serverTimestamp()};
+  await set(ref(db,`players/${u.uid}`),pd);return pd;
+}
+
+/* ── TABS ── */
+function openTab(name){
+  document.querySelectorAll('.stab').forEach(t=>t.classList.toggle('on',t.dataset.t===name));
+  document.querySelectorAll('.spanel').forEach(p=>p.classList.remove('on'));
+  document.getElementById('tab'+name.charAt(0).toUpperCase()+name.slice(1))?.classList.add('on');
+  if(name==='world')loadWorld();
+  if(name==='build')renderBldList();
+}
+document.querySelectorAll('.stab').forEach(t=>t.addEventListener('click',()=>openTab(t.dataset.t)));
+
+/* ── MODAL ── */
+function showModal(ico,tit,msg,btns){
+  document.getElementById('mIco').textContent=ico;
+  document.getElementById('mTit').textContent=tit;
+  document.getElementById('mMsg').textContent=msg;
+  document.getElementById('mBtns').innerHTML=btns.map((b,i)=>`<button class="pbtn ${b.c}" id="mb${i}">${b.l}</button>`).join('');
+  btns.forEach((b,i)=>document.getElementById('mb'+i).onclick=b.fn);
+  document.getElementById('modal').classList.remove('hidden');
+}
+function closeModal(){document.getElementById('modal').classList.add('hidden');}
+document.getElementById('modal').addEventListener('click',e=>{if(e.target===document.getElementById('modal'))closeModal();});
+window.closeModal=closeModal;
+
+/* ── TOAST ── */
+let tT=null;
+function toast(msg){const el=document.getElementById('toast');el.textContent=msg;el.classList.remove('fade');if(tT)clearTimeout(tT);tT=setTimeout(()=>el.classList.add('fade'),2600);}
+
+/* ── START GAME ── */
+function startGame(){
+  map=genMap();
+  if(pd.farmingZone){spawnTroop(COLS/2,ROWS/2,pd.farmingZone.tx,pd.farmingZone.ty,'#00e676',pd.farmingZone.troops);}
+  document.getElementById('loginScreen').classList.add('hidden');
+  document.getElementById('civScreen').classList.add('hidden');
+  document.getElementById('gameScreen').classList.remove('hidden');
+  updateHUD();
+  resizeCvs();
+  setupMapEvents();
+  // Center on home
+  camX=COLS/2*TILE_SIZE-canvas.width/2;camY=ROWS/2*TILE_SIZE-canvas.height/2;clampCam();
+  if(raf)cancelAnimationFrame(raf);
+  drawFrame();
+  startProd();
+  window.addEventListener('resize',()=>{resizeCvs();});
+  // Name click
+  document.getElementById('hnm').onclick=async()=>{const n=prompt('Tên quốc gia:',pd.name);if(n?.trim()){pd.name=n.trim();await save();updateHUD();}};
+  toast(`🏰 Chào ${pd.name}! Drag để di chuyển · Click ô để tương tác`);
+}
+
+/* ── SERVER BTNS ── */
+document.querySelectorAll('.sb').forEach(b=>{b.onclick=()=>{srv=b.dataset.s;document.querySelectorAll('.sb').forEach(x=>x.classList.remove('on'));b.classList.add('on');toast(`Server ${srv.toUpperCase()}`);if(document.getElementById('tabWorld').classList.contains('on'))loadWorld();};});
+
+/* ── LOGOUT ── */
+document.getElementById('btnLogout').onclick=()=>showModal('🚪','THOÁT?','Tiến trình đã lưu tự động',[{l:'THOÁT',c:'r',fn:async()=>{closeModal();if(prodTimer)clearInterval(prodTimer);await signOut(auth);}},{l:'HỦY',c:'',fn:closeModal}]);
+
+/* ── LOGIN BTN ── */
+document.getElementById('btnLogin').onclick=async()=>{
+  const btn=document.getElementById('btnLogin');
+  btn.innerHTML='⏳ ĐANG KẾT NỐI...';btn.disabled=true;
+  try{await signInWithPopup(auth,prov);}
+  catch(e){btn.disabled=false;btn.innerHTML='<svg class="gico" viewBox="0 0 48 48"><path fill="#4285F4" d="M46.5 24.5c0-1.5-.1-3-.4-4.5H24v8.5h12.7c-.6 3-2.3 5.6-4.9 7.3v6h7.9c4.6-4.3 7.8-10.6 7.8-17.3z"/><path fill="#34A853" d="M24 47c6.5 0 11.9-2.1 15.8-5.7l-7.9-6c-2.1 1.4-4.8 2.3-7.9 2.3-6.1 0-11.2-4.1-13-9.6H2.8v6.2C6.7 42.6 14.8 47 24 47z"/><path fill="#FBBC04" d="M11 28c-.5-1.4-.7-2.9-.7-4.5s.3-3.1.7-4.5v-6.2H2.8C1 16.4 0 20.1 0 24s1 7.6 2.8 10.2L11 28z"/><path fill="#EA4335" d="M24 9.5c3.4 0 6.5 1.2 8.9 3.5l6.6-6.6C35.9 2.5 30.4 0 24 0 14.8 0 6.7 4.4 2.8 10.8l8.2 6.2c1.8-5.5 6.9-7.5 13-7.5z"/></svg> ĐĂNG NHẬP VỚI GOOGLE';toast('❌ Đăng nhập thất bại!');}
+};
+
+/* ── CIV GRID ── */
+Object.values(CIVS).forEach(c=>{
+  const d=document.createElement('div');d.className='ccard pxb';
+  d.innerHTML=`<span class="cico">${c.n.split(' ').pop()}</span><div class="cnm">${c.n}</div><div class="cdsc">${c.d}</div><button class="pbtn gold cpk">▶ CHỌN</button>`;
+  d.querySelector('.cpk').onclick=async()=>{document.getElementById('civScreen').classList.add('hidden');await loadPd(user,c.id);startGame();};
+  document.getElementById('civGrid').appendChild(d);
+});
+
+/* ── AUTH STATE ── */
+onAuthStateChanged(auth,async u=>{
+  if(u){
+    user=u;
+    const p=await loadPd(u);
+    if(!p){
+      document.getElementById('loginScreen').classList.add('hidden');
+      document.getElementById('civGreet').textContent=`Xin chào ${u.displayName}!`;
+      document.getElementById('civScreen').classList.remove('hidden');
+    } else {startGame();}
+  } else {
+    user=null;pd=null;
+    if(prodTimer){clearInterval(prodTimer);prodTimer=null;}
+    if(raf){cancelAnimationFrame(raf);raf=null;}
+    document.getElementById('civScreen').classList.add('hidden');
+    document.getElementById('gameScreen').classList.add('hidden');
+    document.getElementById('loginScreen').classList.remove('hidden');
+  }
+});
+</script>
 </body>
 </html>
