@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chiến Tranh & Hòa Bình | War & Peace</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700;900&family=Cinzel:wght@400;600;700&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+
+<!-- Firebase SDKs -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { getDatabase, ref, set, get, update, onValue, push, serverTimestamp, remove }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyCDQsJ_NrGK5ouRLS7vFr55OBZQ0nKhHSk",
+    authDomain: "vietnam-life-game.firebaseapp.com",
+    databaseURL: "https://vietnam-life-game-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "vietnam-life-game",
+    storageBucket: "vietnam-life-game.firebasestorage.app",
+    messagingSenderId: "134954120781",
+    appId: "1:134954120781:web:d7f762adb80bfce3140e04",
+    measurementId: "G-39VPPE1F9T"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const analytics = getAnalytics(app);
+  const auth = getAuth(app);
+  const db = getDatabase(app);
+  const provider = new GoogleAuthProvider();
+
+  // ─── GAME CONFIG ────────────────────────────────────────────────────────────
+  const CIV = {
+    dragon: { id:'dragon', name:'Rồng Quốc 🐉', desc:'Sát thương +10%', color:'#e63946', bonus:{dmg:0.10} },
+    fairy:  { id:'fairy',  name:'Tiên Quốc 🧚', desc:'Farm nhanh +20%', color:'#06d6a0', bonus:{farm:0.20} },
+    viet:   { id:'viet',   name:'Việt Quốc 🌿', desc:'DMG+5% | Farm+10% | Xây+5%', color:'#ffd60a', bonus:{dmg:0.05,farm:0.10,build:0.05} },
+    usa:    { id:'usa',    name:'Mỹ Quốc 🦅', desc:'Phản đòn 15% khi bị tấn công', color:'#4361ee', bonus:{counter:0.15} }
+  };
+
+  const RESOURCES = ['oil','wood','gold','iron','aluminum','uranium','electricity'];
+  const RES_ICON = {oil:'🛢️',wood:'🪵',gold:'💰',iron:'⚙️',aluminum:'🔩',uranium:'☢️',electricity:'⚡'};
+  const RES_NAME = {oil:'Dầu mỏ',wood:'Gỗ',gold:'Vàng',iron:'Sắt',aluminum:'Nhôm',uranium:'Uranium',electricity:'Điện'};
+
+  const BUILDINGS = [
+    {id:'farm_oil',    name:'Giếng Dầu',      icon:'🛢️', cost:{iron:50,aluminum:30}, produces:{oil:2},      time:10, category:'farm'},
+    {id:'farm_wood',   name:'Xưởng Gỗ',       icon:'🪵', cost:{gold:40},             produces:{wood:3},     time:8,  category:'farm'},
+    {id:'farm_gold',   name:'Mỏ Vàng',        icon:'💰', cost:{iron:80},             produces:{gold:1},     time:15, category:'farm'},
+    {id:'farm_iron',   name:'Lò Luyện Sắt',   icon:'⚙️', cost:{wood:60,gold:20},     produces:{iron:2},     time:12, category:'farm'},
+    {id:'farm_alum',   name:'Nhà máy Nhôm',   icon:'🔩', cost:{iron:100,oil:50},     produces:{aluminum:1}, time:20, category:'farm'},
+    {id:'farm_ura',    name:'Lò Phản Ứng',    icon:'☢️', cost:{iron:200,aluminum:100,gold:150}, produces:{uranium:0.5}, time:60, category:'farm'},
+    {id:'farm_elec',   name:'Nhà máy Điện',   icon:'⚡', cost:{iron:80,oil:60},      produces:{electricity:3}, time:15, category:'farm'},
+    {id:'housing',     name:'Khu Dân Cư',     icon:'🏘️', cost:{wood:100,gold:50},    pop:200,               time:20, category:'pop'},
+    {id:'school',      name:'Trường Học',     icon:'🏫', cost:{wood:80,gold:60},     edu:5,                 time:25, category:'edu'},
+    {id:'university',  name:'Đại Học',        icon:'🎓', cost:{wood:200,gold:200,iron:100}, edu:20,         time:60, category:'edu'},
+    {id:'research',    name:'Viện Nghiên Cứu',icon:'🔬', cost:{gold:300,aluminum:100,electricity:50}, tech:10, time:90, category:'tech'},
+    {id:'barracks',    name:'Doanh Trại',     icon:'⚔️', cost:{wood:100,iron:80},    troop:50,              time:30, category:'mil'},
+    {id:'factory',     name:'Xưởng Vũ Khí',  icon:'🏭', cost:{iron:200,aluminum:150,oil:100}, dmgBonus:0.05, time:45, category:'mil'},
+    {id:'wall',        name:'Tường Thành',    icon:'🧱', cost:{iron:150,wood:100},   defBonus:0.10,         time:30, category:'mil'},
+    {id:'missile',     name:'Bệ Phóng Tên Lửa',icon:'🚀',cost:{iron:300,aluminum:200,uranium:50}, dmgBonus:0.15, time:120, category:'mil'},
+  ];
+
+  const FARM_ZONES = {
+    vn1: [
+      {id:'fz_oil_1',  name:'Mỏ Dầu Biển Đông',  res:'oil',       rate:5,  icon:'🛢️'},
+      {id:'fz_wood_1', name:'Rừng Trường Sơn',    res:'wood',      rate:8,  icon:'🪵'},
+      {id:'fz_gold_1', name:'Mỏ Vàng Tây Bắc',   res:'gold',      rate:3,  icon:'💰'},
+      {id:'fz_iron_1', name:'Mỏ Sắt Thái Nguyên', res:'iron',     rate:6,  icon:'⚙️'},
+    ],
+    vn2: [
+      {id:'fz_alum_1', name:'Mỏ Nhôm Tây Nguyên', res:'aluminum', rate:4,  icon:'🔩'},
+      {id:'fz_ura_1',  name:'Khu Hạt Nhân Bí Mật',res:'uranium',  rate:1,  icon:'☢️'},
+      {id:'fz_elec_1', name:'Đập Thủy Điện',       res:'electricity',rate:7,icon:'⚡'},
+      {id:'fz_gold_2', name:'Mỏ Vàng Mekong',      res:'gold',    rate:2,  icon:'💰'},
+    ]
+  };
+
+  // ─── GAME STATE ─────────────────────────────────────────────────────────────
+  let currentUser = null;
+  let playerData = null;
+  let currentServer = 'vn1';
+  let gameLoop = null;
+  let listeners = [];
+
+  function defaultPlayerData(user, civId) {
+    const civ = CIV[civId];
+    return {
+      uid: user.uid,
+      name: user.displayName || user.email.split('@')[0],
+      email: user.email,
+      photo: user.photoURL || '',
+      civ: civId,
+      server: 'vn1',
+      resources: {oil:500, wood:500, gold:300, iron:200, aluminum:100, uranium:0, electricity:200},
+      population: 1000,
+      edu: 0,
+      tech: 0,
+      troops: 100,
+      buildings: {},
+      farmingZone: null,
+      farmingTroops: 0,
+      homeTroops: 100,
+      lastUpdate: Date.now(),
+      wins: 0,
+      losses: 0,
+      createdAt: serverTimestamp()
+    };
+  }
+
+  async function loadOrCreatePlayer(user, civId = null) {
+    const snap = await get(ref(db, `players/${user.uid}`));
+    if (snap.exists()) {
+      playerData = snap.val();
+      // Sync resources based on time elapsed
+      const elapsed = (Date.now() - playerData.lastUpdate) / 1000;
+      playerData = applyOfflineProduction(playerData, elapsed);
+      await savePlayer();
+    } else {
+      if (!civId) return null; // needs civ selection
+      playerData = defaultPlayerData(user, civId);
+      await savePlayer();
+    }
+    return playerData;
+  }
+
+  function applyOfflineProduction(pd, seconds) {
+    if (!pd.buildings) return pd;
+    const farmBonus = 1 + (CIV[pd.civ]?.bonus?.farm || 0);
+    for (const [bid, count] of Object.entries(pd.buildings)) {
+      const bDef = BUILDINGS.find(b => b.id === bid);
+      if (!bDef?.produces) continue;
+      for (const [res, rate] of Object.entries(bDef.produces)) {
+        pd.resources[res] = Math.min(99999,
+          (pd.resources[res] || 0) + rate * farmBonus * count * (seconds / 60)
+        );
+      }
+    }
+    pd.lastUpdate = Date.now();
+    return pd;
+  }
+
+  async function savePlayer() {
+    if (!playerData) return;
+    playerData.lastUpdate = Date.now();
+    await set(ref(db, `players/${currentUser.uid}`), playerData);
+  }
+
+  // ─── COMBAT ─────────────────────────────────────────────────────────────────
+  async function attackPlayer(targetUid) {
+    if (!playerData || playerData.homeTroops < 10) {
+      showAlert('⚠️ Không đủ quân ở nhà để tấn công!'); return;
+    }
+    const tSnap = await get(ref(db, `players/${targetUid}`));
+    if (!tSnap.exists()) { showAlert('Mục tiêu không tồn tại!'); return; }
+    const target = tSnap.val();
+
+    const myDmgBonus = getCivBonus(playerData, 'dmg');
+    const targetDefBonus = getDefBonus(target);
+    const counterBonus = CIV[target.civ]?.bonus?.counter || 0;
+
+    const myPower = playerData.homeTroops * (1 + myDmgBonus);
+    const targetPower = (target.homeTroops || 50) * (1 + targetDefBonus);
+
+    const iWin = myPower > targetPower;
+
+    const log = {
+      attacker: playerData.uid,
+      attackerName: playerData.name,
+      defender: target.uid,
+      defenderName: target.name,
+      result: iWin ? 'attacker_win' : 'defender_win',
+      time: serverTimestamp()
+    };
+
+    if (iWin) {
+      // Steal 10% of target's resources
+      const stolen = {};
+      for (const res of RESOURCES) {
+        const amt = Math.floor((target.resources[res] || 0) * 0.10);
+        stolen[res] = amt;
+        target.resources[res] = (target.resources[res] || 0) - amt;
+        playerData.resources[res] = (playerData.resources[res] || 0) + amt;
+      }
+      playerData.wins = (playerData.wins || 0) + 1;
+      target.losses = (target.losses || 0) + 1;
+      log.stolen = stolen;
+      // Counter damage
+      if (counterBonus > 0) {
+        const counterDmg = Math.floor(playerData.homeTroops * counterBonus);
+        playerData.homeTroops = Math.max(0, playerData.homeTroops - counterDmg);
+        log.counterDmg = counterDmg;
+      }
+      showCombatResult(true, target.name, stolen, log.counterDmg);
+    } else {
+      // We lose 10% resources
+      for (const res of RESOURCES) {
+        playerData.resources[res] = Math.max(0,
+          (playerData.resources[res] || 0) - Math.floor((playerData.resources[res] || 0) * 0.10)
+        );
+      }
+      playerData.losses = (playerData.losses || 0) + 1;
+      target.wins = (target.wins || 0) + 1;
+      showCombatResult(false, target.name);
+    }
+
+    playerData.homeTroops = Math.max(0, playerData.homeTroops - Math.floor(playerData.homeTroops * 0.1));
+
+    await savePlayer();
+    await set(ref(db, `players/${targetUid}`), target);
+    await push(ref(db, `battleLogs`), log);
+    renderGame();
+  }
+
+  function getCivBonus(pd, type) {
+    let bonus = CIV[pd.civ]?.bonus?.[type] || 0;
+    // Add factory bonus
+    const factories = pd.buildings?.factory || 0;
+    const missiles = pd.buildings?.missile || 0;
+    if (type === 'dmg') {
+      bonus += factories * 0.05 + missiles * 0.15;
+    }
+    return bonus;
+  }
+
+  function getDefBonus(pd) {
+    const walls = pd.buildings?.wall || 0;
+    return walls * 0.10;
+  }
+
+  // ─── FARMING ────────────────────────────────────────────────────────────────
+  async function sendFarming(zoneId, troops) {
+    if (troops <= 0 || troops > playerData.homeTroops) {
+      showAlert('Số quân không hợp lệ!'); return;
+    }
+    if (playerData.farmingZone) {
+      showAlert('Quân đang farm ở nơi khác! Hãy thu hồi trước.'); return;
+    }
+    playerData.farmingZone = zoneId;
+    playerData.farmingTroops = troops;
+    playerData.homeTroops -= troops;
+    playerData.farmingStart = Date.now();
+    await savePlayer();
+    renderGame();
+    showAlert(`✅ Đã gửi ${troops} quân đến farm!`);
+  }
+
+  async function recallFarming() {
+    if (!playerData.farmingZone) return;
+    // Collect resources
+    const zone = getAllZones().find(z => z.id === playerData.farmingZone);
+    if (zone) {
+      const elapsed = (Date.now() - playerData.farmingStart) / 1000 / 60; // minutes
+      const farmBonus = 1 + getCivBonus(playerData, 'farm');
+      const gained = Math.floor(zone.rate * farmBonus * elapsed);
+      playerData.resources[zone.res] = Math.min(99999, (playerData.resources[zone.res] || 0) + gained);
+      showAlert(`✅ Thu về ${gained} ${RES_NAME[zone.res]}!`);
+    }
+    playerData.homeTroops += playerData.farmingTroops;
+    playerData.farmingZone = null;
+    playerData.farmingTroops = 0;
+    playerData.farmingStart = null;
+    await savePlayer();
+    renderGame();
+  }
+
+  function getAllZones() {
+    return [...FARM_ZONES.vn1, ...FARM_ZONES.vn2];
+  }
+
+  async function buildBuilding(bId) {
+    const bDef = BUILDINGS.find(b => b.id === bId);
+    if (!bDef) return;
+    // Check cost
+    for (const [res, amt] of Object.entries(bDef.cost)) {
+      if ((playerData.resources[res] || 0) < amt) {
+        showAlert(`❌ Không đủ ${RES_NAME[res]}!`); return;
+      }
+    }
+    const buildBonus = CIV[playerData.civ]?.bonus?.build || 0;
+    const adjustedTime = bDef.time * (1 - buildBonus);
+
+    for (const [res, amt] of Object.entries(bDef.cost)) {
+      playerData.resources[res] -= amt;
+    }
+    playerData.buildings = playerData.buildings || {};
+    playerData.buildings[bId] = (playerData.buildings[bId] || 0) + 1;
+
+    if (bDef.pop)  playerData.population = (playerData.population || 0) + bDef.pop;
+    if (bDef.edu)  playerData.edu = (playerData.edu || 0) + bDef.edu;
+    if (bDef.tech) playerData.tech = (playerData.tech || 0) + bDef.tech;
+    if (bDef.troop) playerData.homeTroops = (playerData.homeTroops || 0) + bDef.troop;
+
+    await savePlayer();
+    showAlert(`✅ Đã xây ${bDef.name}!`);
+    renderGame();
+  }
+
+  async function recruitTroops(amount) {
+    const cost = { gold: amount * 2, iron: amount };
+    for (const [res, amt] of Object.entries(cost)) {
+      if ((playerData.resources[res] || 0) < amt) {
+        showAlert(`❌ Không đủ ${RES_NAME[res]} để tuyển quân!`); return;
+      }
+    }
+    for (const [res, amt] of Object.entries(cost)) playerData.resources[res] -= amt;
+    playerData.troops = (playerData.troops || 0) + amount;
+    playerData.homeTroops = (playerData.homeTroops || 0) + amount;
+    await savePlayer();
+    showAlert(`✅ Tuyển ${amount} quân thành công!`);
+    renderGame();
+  }
+
+  // ─── UI RENDERING ────────────────────────────────────────────────────────────
+  let currentTab = 'overview';
+  let currentBuildTab = 'farm';
+
+  function renderLogin() {
+    document.getElementById('app').innerHTML = `
+      <div class="login-screen">
+        <div class="login-bg"></div>
+        <div class="login-card">
+          <div class="game-logo">
+            <div class="logo-line">⚔️</div>
+            <h1 class="logo-title">CHIẾN TRANH</h1>
+            <div class="logo-amp">&amp;</div>
+            <h1 class="logo-title">HÒA BÌNH</h1>
+            <p class="logo-sub">WAR &amp; PEACE · NATION STRATEGY</p>
+          </div>
+          <button class="btn-google" id="btnGoogle">
+            <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#4285F4" d="M46.5 24.5c0-1.5-.1-3-.4-4.5H24v8.5h12.7c-.6 3-2.3 5.6-4.9 7.3v6h7.9c4.6-4.3 7.8-10.6 7.8-17.3z"/><path fill="#34A853" d="M24 47c6.5 0 11.9-2.1 15.8-5.7l-7.9-6c-2.1 1.4-4.8 2.3-7.9 2.3-6.1 0-11.2-4.1-13-9.6H2.8v6.2C6.7 42.6 14.8 47 24 47z"/><path fill="#FBBC04" d="M11 28c-.5-1.4-.7-2.9-.7-4.5s.3-3.1.7-4.5v-6.2H2.8C1 16.4 0 20.1 0 24s1 7.6 2.8 10.2L11 28z"/><path fill="#EA4335" d="M24 9.5c3.4 0 6.5 1.2 8.9 3.5l6.6-6.6C35.9 2.5 30.4 0 24 0 14.8 0 6.7 4.4 2.8 10.8l8.2 6.2c1.8-5.5 6.9-7.5 13-7.5z"/></svg>
+            Đăng nhập bằng Google
+          </button>
+          <p class="login-hint">Tên quốc gia của bạn sẽ dùng tên Gmail</p>
+        </div>
+      </div>
+    `;
+    document.getElementById('btnGoogle').onclick = async () => {
+      try {
+        const result = await signInWithPopup(auth, provider);
+      } catch(e) { showAlert('Đăng nhập thất bại: ' + e.message); }
+    };
+  }
+
+  function renderCivSelect(user) {
+    document.getElementById('app').innerHTML = `
+      <div class="civ-screen">
+        <div class="civ-bg"></div>
+        <h2 class="civ-title">Chọn Nền Văn Minh</h2>
+        <p class="civ-sub">Xin chào, <strong>${user.displayName}</strong>! Hãy chọn con đường của bạn</p>
+        <div class="civ-grid">
+          ${Object.values(CIV).map(c => `
+            <div class="civ-card" data-civ="${c.id}" style="--accent:${c.color}">
+              <div class="civ-name">${c.name}</div>
+              <div class="civ-bonus">${c.desc}</div>
+              <button class="btn-select-civ" data-civ="${c.id}">Chọn</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+    document.querySelectorAll('.btn-select-civ').forEach(btn => {
+      btn.onclick = async () => {
+        const civId = btn.dataset.civ;
+        await loadOrCreatePlayer(user, civId);
+        renderGame();
+      };
+    });
+  }
+
+  function renderGame() {
+    const pd = playerData;
+    const civ = CIV[pd.civ];
+
+    document.getElementById('app').innerHTML = `
+      <div class="game-layout">
+        <!-- TOP BAR -->
+        <header class="topbar">
+          <div class="topbar-left">
+            <div class="nation-info">
+              <img src="${pd.photo || 'https://ui-avatars.com/api/?name='+encodeURIComponent(pd.name)}" class="avatar" />
+              <div>
+                <div class="nation-name" id="nationNameDisplay">${pd.name}</div>
+                <div class="nation-civ" style="color:${civ.color}">${civ.name}</div>
+              </div>
+              <button class="btn-icon" id="btnRename" title="Đổi tên">✏️</button>
+            </div>
+          </div>
+          <div class="topbar-center">
+            <div class="server-tabs">
+              <button class="stab ${currentServer==='vn1'?'active':''}" data-srv="vn1">🇻🇳 Server VN1</button>
+              <button class="stab ${currentServer==='vn2'?'active':''}" data-srv="vn2">🇻🇳 Server VN2</button>
+            </div>
+          </div>
+          <div class="topbar-right">
+            <div class="stat-pill">⚔️ <span>${pd.troops||0}</span> quân</div>
+            <div class="stat-pill">👥 <span>${pd.population||1000}</span></div>
+            <div class="stat-pill">📚 EDU <span>${pd.edu||0}</span></div>
+            <div class="stat-pill">🔬 TECH <span>${pd.tech||0}</span></div>
+            <div class="stat-pill record">🏆 ${pd.wins||0}W / ${pd.losses||0}L</div>
+            <button class="btn-logout" id="btnLogout">🚪</button>
+          </div>
+        </header>
+
+        <!-- RESOURCES BAR -->
+        <div class="res-bar">
+          ${RESOURCES.map(r => `
+            <div class="res-item">
+              <span class="res-icon">${RES_ICON[r]}</span>
+              <div>
+                <div class="res-val">${Math.floor(pd.resources[r]||0)}</div>
+                <div class="res-name">${RES_NAME[r]}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <!-- MAIN NAV -->
+        <nav class="main-nav">
+          ${['overview','farm','build','military','world'].map(t => `
+            <button class="nav-btn ${currentTab===t?'active':''}" data-tab="${t}">
+              ${{overview:'🏠 Tổng Quan',farm:'🌾 Farm',build:'🏗️ Xây Dựng',military:'⚔️ Quân Sự',world:'🌍 Thế Giới'}[t]}
+            </button>
+          `).join('')}
+        </nav>
+
+        <!-- TAB CONTENT -->
+        <main class="tab-content" id="tabContent">
+          ${renderTab(currentTab)}
+        </main>
+      </div>
+
+      <!-- MODALS -->
+      <div id="alertModal" class="modal-overlay hidden">
+        <div class="modal-box">
+          <p id="alertMsg"></p>
+          <button class="btn-primary" id="alertClose">OK</button>
+        </div>
+      </div>
+      <div id="combatModal" class="modal-overlay hidden">
+        <div class="modal-box combat-box" id="combatContent"></div>
+      </div>
+    `;
+
+    // Event bindings
+    document.getElementById('btnLogout').onclick = () => signOut(auth);
+    document.getElementById('alertClose').onclick = () => document.getElementById('alertModal').classList.add('hidden');
+    document.getElementById('btnRename').onclick = renameNation;
+
+    document.querySelectorAll('.stab').forEach(b => b.onclick = () => {
+      currentServer = b.dataset.srv;
+      renderGame();
+    });
+    document.querySelectorAll('.nav-btn').forEach(b => b.onclick = () => {
+      currentTab = b.dataset.tab;
+      document.getElementById('tabContent').innerHTML = renderTab(currentTab);
+      bindTabEvents();
+    });
+    bindTabEvents();
+  }
+
+  function renderTab(tab) {
+    switch(tab) {
+      case 'overview': return renderOverview();
+      case 'farm': return renderFarm();
+      case 'build': return renderBuild();
+      case 'military': return renderMilitary();
+      case 'world': return renderWorld();
+      default: return '';
+    }
+  }
+
+  function renderOverview() {
+    const pd = playerData;
+    const civ = CIV[pd.civ];
+    const totalBuildings = Object.values(pd.buildings||{}).reduce((a,b)=>a+b,0);
+    const farmingZone = pd.farmingZone ? getAllZones().find(z=>z.id===pd.farmingZone) : null;
+    const farmElapsed = farmingZone ? Math.floor((Date.now() - pd.farmingStart)/1000/60) : 0;
+
+    return `
+      <div class="overview-grid">
+        <div class="ov-card nation-card" style="--accent:${civ.color}">
+          <h3>🏛️ ${pd.name}</h3>
+          <div class="civ-badge" style="background:${civ.color}22;color:${civ.color};border:1px solid ${civ.color}44">${civ.name}</div>
+          <p>${civ.desc}</p>
+          <div class="ov-stats">
+            <div><span>🏗️</span><b>${totalBuildings}</b><small>công trình</small></div>
+            <div><span>⚔️</span><b>${pd.troops||0}</b><small>tổng quân</small></div>
+            <div><span>🏠</span><b>${pd.homeTroops||0}</b><small>quân nhà</small></div>
+          </div>
+        </div>
+
+        <div class="ov-card">
+          <h3>📦 Tài Nguyên</h3>
+          <div class="res-grid-ov">
+            ${RESOURCES.map(r => `
+              <div class="res-row-ov">
+                <span>${RES_ICON[r]} ${RES_NAME[r]}</span>
+                <div class="res-bar-bg"><div class="res-bar-fill" style="width:${Math.min(100,(pd.resources[r]||0)/1000*100)}%"></div></div>
+                <b>${Math.floor(pd.resources[r]||0)}</b>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="ov-card">
+          <h3>📊 Chỉ Số Quốc Gia</h3>
+          <div class="indices">
+            <div class="index-item">👥 Dân số <b>${(pd.population||1000).toLocaleString()}</b></div>
+            <div class="index-item">📚 Giáo dục <b>${pd.edu||0}</b></div>
+            <div class="index-item">🔬 Công nghệ <b>${pd.tech||0}</b></div>
+            <div class="index-item">🏆 Chiến thắng <b>${pd.wins||0}</b></div>
+            <div class="index-item">💀 Thất bại <b>${pd.losses||0}</b></div>
+          </div>
+        </div>
+
+        ${farmingZone ? `
+        <div class="ov-card farming-card">
+          <h3>🌾 Đang Farm</h3>
+          <div class="farming-status">
+            <div class="fz-icon">${farmingZone.icon}</div>
+            <div>
+              <b>${farmingZone.name}</b><br/>
+              <span>${pd.farmingTroops} quân · ${farmElapsed} phút</span><br/>
+              <span>Ước tính: +${Math.floor(farmingZone.rate * (1+getCivBonus(pd,'farm')) * farmElapsed)} ${RES_NAME[farmingZone.res]}</span>
+            </div>
+          </div>
+          <button class="btn-recall" id="btnRecall">📥 Thu Hồi Quân</button>
+        </div>
+        ` : `
+        <div class="ov-card">
+          <h3>💡 Mẹo</h3>
+          <ul class="tips">
+            <li>Farm tài nguyên để xây công trình</li>
+            <li>Xây doanh trại để tuyển thêm quân</li>
+            <li>Tấn công địch để cướp 10% tài nguyên</li>
+            <li>${civ.name}: ${civ.desc}</li>
+          </ul>
+        </div>
+        `}
+      </div>
+    `;
+  }
+
+  function renderFarm() {
+    const zones = FARM_ZONES[currentServer];
+    const pd = playerData;
+    return `
+      <div class="farm-container">
+        <h2 class="section-title">🌾 Khu Vực Farm · ${currentServer.toUpperCase()}</h2>
+        <div class="farm-grid">
+          ${zones.map(z => {
+            const isFarming = pd.farmingZone === z.id;
+            const farmBonus = 1 + getCivBonus(pd,'farm');
+            return `
+            <div class="farm-card ${isFarming?'active':''}">
+              <div class="fz-top">
+                <span class="fz-icon-big">${z.icon}</span>
+                <div>
+                  <div class="fz-name">${z.name}</div>
+                  <div class="fz-rate">+${z.rate} ${RES_NAME[z.res]}/phút</div>
+                  ${farmBonus > 1 ? `<div class="fz-bonus">+${Math.round((farmBonus-1)*100)}% bonus farm</div>` : ''}
+                </div>
+              </div>
+              ${isFarming ? `
+                <div class="farming-badge">⛏️ Đang farm với ${pd.farmingTroops} quân</div>
+                <button class="btn-recall" data-recall="1">📥 Thu Hồi</button>
+              ` : `
+                <div class="troop-input-row">
+                  <label>Số quân gửi:</label>
+                  <input type="number" class="troop-input" id="troops_${z.id}" min="1" max="${pd.homeTroops}" value="${Math.min(10,pd.homeTroops)}" />
+                </div>
+                <button class="btn-farm" data-zone="${z.id}" ${pd.farmingZone?'disabled':''}>
+                  ${pd.farmingZone?'⛔ Đang farm nơi khác':'🚀 Gửi Quân Farm'}
+                </button>
+              `}
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderBuild() {
+    const categories = [
+      {id:'farm', name:'🌾 Sản Xuất'},
+      {id:'pop',  name:'👥 Dân Cư'},
+      {id:'edu',  name:'📚 Giáo Dục'},
+      {id:'tech', name:'🔬 Công Nghệ'},
+      {id:'mil',  name:'⚔️ Quân Sự'},
+    ];
+    const pd = playerData;
+    return `
+      <div class="build-container">
+        <h2 class="section-title">🏗️ Xây Dựng Quốc Gia</h2>
+        <div class="build-cat-tabs">
+          ${categories.map(c => `
+            <button class="cat-tab ${currentBuildTab===c.id?'active':''}" data-cat="${c.id}">${c.name}</button>
+          `).join('')}
+        </div>
+        <div class="build-grid">
+          ${BUILDINGS.filter(b=>b.category===currentBuildTab).map(b => {
+            const canBuild = Object.entries(b.cost).every(([r,a]) => (pd.resources[r]||0) >= a);
+            const count = pd.buildings?.[b.id] || 0;
+            return `
+            <div class="build-card ${canBuild?'':'locked'}">
+              <div class="build-icon">${b.icon}</div>
+              <div class="build-info">
+                <div class="build-name">${b.name} ${count>0?`<span class="build-count">×${count}</span>`:''}</div>
+                <div class="build-effect">
+                  ${b.produces ? '⚡ ' + Object.entries(b.produces).map(([r,v])=>`+${v} ${RES_NAME[r]}/ph`).join(', ') : ''}
+                  ${b.pop ? `👥 +${b.pop} dân` : ''}
+                  ${b.edu ? `📚 +${b.edu} giáo dục` : ''}
+                  ${b.tech ? `🔬 +${b.tech} công nghệ` : ''}
+                  ${b.troop ? `⚔️ +${b.troop} quân` : ''}
+                  ${b.dmgBonus ? `🗡️ +${b.dmgBonus*100}% sát thương` : ''}
+                  ${b.defBonus ? `🛡️ +${b.defBonus*100}% phòng thủ` : ''}
+                </div>
+                <div class="build-cost">
+                  ${Object.entries(b.cost).map(([r,a]) => `
+                    <span class="${(pd.resources[r]||0)<a?'cost-lack':'cost-ok'}">${RES_ICON[r]}${a}</span>
+                  `).join('')}
+                </div>
+              </div>
+              <button class="btn-build" data-bid="${b.id}" ${canBuild?'':'disabled'}>
+                ${canBuild?'🔨 Xây':'❌ Thiếu TN'}
+              </button>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMilitary() {
+    const pd = playerData;
+    return `
+      <div class="mil-container">
+        <h2 class="section-title">⚔️ Quân Sự</h2>
+        <div class="mil-stats">
+          <div class="mil-stat">🏠 Quân nhà: <b>${pd.homeTroops||0}</b></div>
+          <div class="mil-stat">🌾 Đang farm: <b>${pd.farmingZone ? pd.farmingTroops : 0}</b></div>
+          <div class="mil-stat">⚔️ Tổng quân: <b>${pd.troops||0}</b></div>
+          <div class="mil-stat">🗡️ DMG bonus: <b>+${Math.round(getCivBonus(pd,'dmg')*100)}%</b></div>
+          <div class="mil-stat">🛡️ DEF bonus: <b>+${Math.round(getDefBonus(pd)*100)}%</b></div>
+          ${CIV[pd.civ]?.bonus?.counter ? `<div class="mil-stat">🔄 Phản đòn: <b>${CIV[pd.civ].bonus.counter*100}%</b></div>` : ''}
+        </div>
+        <div class="recruit-panel">
+          <h3>🪖 Tuyển Quân</h3>
+          <p>Chi phí: 2 vàng + 1 sắt / quân</p>
+          <div class="recruit-row">
+            <input type="number" id="recruitAmt" value="50" min="1" max="1000" class="troop-input" />
+            <button class="btn-primary" id="btnRecruit">Tuyển Quân</button>
+          </div>
+          <p class="cost-preview" id="recruitCost">Chi phí: 100 vàng + 50 sắt</p>
+        </div>
+        <div class="army-buildings">
+          <h3>🏛️ Công Trình Quân Sự</h3>
+          <div class="army-blist">
+            ${BUILDINGS.filter(b=>b.category==='mil').map(b => {
+              const count = pd.buildings?.[b.id] || 0;
+              return `<div class="ab-item">${b.icon} ${b.name}: <b>×${count}</b></div>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderWorld() {
+    return `
+      <div class="world-container">
+        <h2 class="section-title">🌍 Thế Giới · ${currentServer.toUpperCase()}</h2>
+        <div id="worldPlayers" class="players-list">
+          <div class="loading">Đang tải danh sách quốc gia...</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindTabEvents() {
+    // Farm buttons
+    document.querySelectorAll('.btn-farm').forEach(btn => {
+      btn.onclick = async () => {
+        const zId = btn.dataset.zone;
+        const input = document.getElementById('troops_' + zId);
+        const amt = parseInt(input?.value || 10);
+        await sendFarming(zId, amt);
+      };
+    });
+    document.querySelectorAll('[data-recall]').forEach(b => b.onclick = recallFarming);
+    document.getElementById('btnRecall')?.addEventListener('click', recallFarming);
+
+    // Build buttons
+    document.querySelectorAll('.btn-build').forEach(btn => {
+      btn.onclick = () => buildBuilding(btn.dataset.bid);
+    });
+    document.querySelectorAll('.cat-tab').forEach(tab => {
+      tab.onclick = () => {
+        currentBuildTab = tab.dataset.cat;
+        document.getElementById('tabContent').innerHTML = renderTab('build');
+        bindTabEvents();
+      };
+    });
+
+    // Military
+    const recruitAmt = document.getElementById('recruitAmt');
+    const recruitCost = document.getElementById('recruitCost');
+    if (recruitAmt) {
+      recruitAmt.oninput = () => {
+        const v = parseInt(recruitAmt.value||0);
+        recruitCost.textContent = `Chi phí: ${v*2} vàng + ${v} sắt`;
+      };
+      document.getElementById('btnRecruit').onclick = () => {
+        recruitTroops(parseInt(recruitAmt.value||0));
+      };
+    }
+
+    // World: load players
+    if (currentTab === 'world') loadWorldPlayers();
+  }
+
+  async function loadWorldPlayers() {
+    const snap = await get(ref(db, 'players'));
+    const container = document.getElementById('worldPlayers');
+    if (!container) return;
+    if (!snap.exists()) { container.innerHTML = '<p>Chưa có quốc gia nào!</p>'; return; }
+
+    const players = [];
+    snap.forEach(child => {
+      const p = child.val();
+      if (p.server === currentServer || true) players.push(p); // show all
+    });
+
+    container.innerHTML = players.map(p => {
+      const civ = CIV[p.civ] || CIV.viet;
+      const isMe = p.uid === currentUser.uid;
+      return `
+        <div class="player-card ${isMe?'me':''}">
+          <img src="${p.photo||`https://ui-avatars.com/api/?name=${encodeURIComponent(p.name)}`}" class="p-avatar" />
+          <div class="p-info">
+            <div class="p-name">${p.name} ${isMe?'(Bạn)':''}</div>
+            <div class="p-civ" style="color:${civ.color}">${civ.name}</div>
+            <div class="p-stats">🏆 ${p.wins||0}W · 👥 ${(p.population||0).toLocaleString()} · ⚔️ ${p.troops||0} quân</div>
+          </div>
+          ${!isMe ? `<button class="btn-attack" data-uid="${p.uid}">⚔️ Tấn Công</button>` : ''}
+        </div>
+      `;
+    }).join('') || '<p>Chưa có quốc gia nào!</p>';
+
+    container.querySelectorAll('.btn-attack').forEach(btn => {
+      btn.onclick = () => {
+        const uid = btn.dataset.uid;
+        const pCard = btn.closest('.player-card');
+        const pName = pCard.querySelector('.p-name').textContent;
+        confirmAttack(uid, pName);
+      };
+    });
+  }
+
+  function confirmAttack(uid, name) {
+    const modal = document.getElementById('combatModal');
+    document.getElementById('combatContent').innerHTML = `
+      <div class="combat-confirm">
+        <div class="combat-icon">⚔️</div>
+        <h3>Tấn công ${name}?</h3>
+        <p>Nếu thắng: cướp 10% tài nguyên của họ<br/>Nếu thua: mất 10% tài nguyên của bạn</p>
+        <p>Quân nhà hiện tại: <b>${playerData.homeTroops}</b></p>
+        <div class="combat-btns">
+          <button class="btn-danger" id="btnConfirmAttack">⚔️ Tấn Công!</button>
+          <button class="btn-secondary" id="btnCancelAttack">Hủy</button>
+        </div>
+      </div>
+    `;
+    modal.classList.remove('hidden');
+    document.getElementById('btnConfirmAttack').onclick = async () => {
+      modal.classList.add('hidden');
+      await attackPlayer(uid);
+    };
+    document.getElementById('btnCancelAttack').onclick = () => modal.classList.add('hidden');
+  }
+
+  function showCombatResult(won, enemyName, stolen, counterDmg) {
+    const modal = document.getElementById('combatModal');
+    document.getElementById('combatContent').innerHTML = `
+      <div class="combat-result ${won?'win':'lose'}">
+        <div class="result-icon">${won?'🏆':'💀'}</div>
+        <h3>${won?`Chiến thắng trước ${enemyName}!`:`Thất bại trước ${enemyName}!`}</h3>
+        ${won && stolen ? `
+          <div class="stolen-res">
+            <p>Tài nguyên cướp được:</p>
+            ${Object.entries(stolen).filter(([,v])=>v>0).map(([r,v])=>`<span>${RES_ICON[r]} +${v}</span>`).join('')}
+          </div>
+        ` : `<p>Mất 10% tài nguyên của bạn</p>`}
+        ${counterDmg ? `<p>⚠️ Đối phương phản đòn: -${counterDmg} quân</p>` : ''}
+        <button class="btn-primary" id="closeCombat">OK</button>
+      </div>
+    `;
+    modal.classList.remove('hidden');
+    document.getElementById('closeCombat').onclick = () => modal.classList.add('hidden');
+  }
+
+  async function renameNation() {
+    const newName = prompt('Tên quốc gia mới:', playerData.name);
+    if (newName && newName.trim()) {
+      playerData.name = newName.trim();
+      await savePlayer();
+      renderGame();
+    }
+  }
+
+  function showAlert(msg) {
+    const modal = document.getElementById('alertModal');
+    if (!modal) { alert(msg); return; }
+    document.getElementById('alertMsg').textContent = msg;
+    modal.classList.remove('hidden');
+  }
+
+  // ─── GAME LOOP ───────────────────────────────────────────────────────────────
+  function startGameLoop() {
+    if (gameLoop) clearInterval(gameLoop);
+    gameLoop = setInterval(async () => {
+      if (!playerData) return;
+      const now = Date.now();
+      const elapsed = (now - playerData.lastUpdate) / 1000;
+      if (elapsed < 5) return;
+      playerData = applyOfflineProduction(playerData, elapsed);
+      await savePlayer();
+      // Update resource bar
+      if (currentTab === 'overview') {
+        document.getElementById('tabContent').innerHTML = renderTab('overview');
+        bindTabEvents();
+      }
+      // Update top res bar
+      const resBar = document.querySelector('.res-bar');
+      if (resBar) resBar.innerHTML = RESOURCES.map(r => `
+        <div class="res-item">
+          <span class="res-icon">${RES_ICON[r]}</span>
+          <div>
+            <div class="res-val">${Math.floor(playerData.resources[r]||0)}</div>
+            <div class="res-name">${RES_NAME[r]}</div>
+          </div>
+        </div>
+      `).join('');
+    }, 10000);
+  }
+
+  // ─── AUTH ────────────────────────────────────────────────────────────────────
+  onAuthStateChanged(auth, async (user) => {
+    if (gameLoop) { clearInterval(gameLoop); gameLoop = null; }
+    if (user) {
+      currentUser = user;
+      const pd = await loadOrCreatePlayer(user);
+      if (!pd) {
+        renderCivSelect(user);
+      } else {
+        renderGame();
+        startGameLoop();
+      }
+    } else {
+      currentUser = null;
+      playerData = null;
+      renderLogin();
+    }
+  });
+</script>
+
+<style>
+:root {
+  --bg: #0a0b0f;
+  --bg2: #111420;
+  --bg3: #171c2e;
+  --surface: #1e2438;
+  --surface2: #252d45;
+  --border: #2e3a5a;
+  --text: #e8eaf2;
+  --text2: #8892b0;
+  --accent: #c8a84b;
+  --accent2: #e8c56a;
+  --red: #e63946;
+  --green: #06d6a0;
+  --blue: #4361ee;
+  --gold: #ffd60a;
+  --font-title: 'Cinzel Decorative', serif;
+  --font-body: 'Cinzel', serif;
+  --font-text: 'Crimson Pro', serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-text); font-size: 16px; overflow-x: hidden; }
+#app { min-height: 100vh; }
+
+/* ─ SCROLLBAR ─ */
+::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: var(--bg2); } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ─ LOGIN ─ */
+.login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+.login-bg {
+  position: fixed; inset: 0; z-index: 0;
+  background: radial-gradient(ellipse 80% 80% at 20% 40%, #1a0a30 0%, transparent 60%),
+              radial-gradient(ellipse 60% 60% at 80% 60%, #0a1a30 0%, transparent 60%),
+              #0a0b0f;
+}
+.login-bg::before {
+  content: ''; position: absolute; inset: 0;
+  background-image: repeating-linear-gradient(0deg, transparent, transparent 60px, rgba(200,168,75,0.03) 61px),
+                    repeating-linear-gradient(90deg, transparent, transparent 60px, rgba(200,168,75,0.03) 61px);
+}
+.login-card {
+  position: relative; z-index: 1; text-align: center; padding: 60px 50px;
+  background: rgba(30,36,56,0.8); backdrop-filter: blur(20px);
+  border: 1px solid rgba(200,168,75,0.3); border-radius: 4px;
+  box-shadow: 0 0 80px rgba(200,168,75,0.1), inset 0 1px 0 rgba(255,255,255,0.05);
+}
+.logo-line { font-size: 48px; margin-bottom: 4px; animation: float 3s ease-in-out infinite; }
+@keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
+.logo-title { font-family: var(--font-title); font-size: 28px; color: var(--accent); letter-spacing: 4px; line-height: 1.2; text-shadow: 0 0 30px rgba(200,168,75,0.4); }
+.logo-amp { font-family: var(--font-title); font-size: 20px; color: var(--text2); margin: 4px 0; }
+.logo-sub { color: var(--text2); font-size: 12px; letter-spacing: 3px; margin-top: 12px; }
+.btn-google {
+  display: flex; align-items: center; gap: 12px; margin: 32px auto 0;
+  padding: 14px 28px; background: var(--surface2); border: 1px solid var(--border);
+  color: var(--text); font-family: var(--font-body); font-size: 15px; cursor: pointer;
+  border-radius: 2px; transition: all 0.2s; letter-spacing: 1px;
+}
+.btn-google:hover { background: var(--surface); border-color: var(--accent); color: var(--accent); transform: translateY(-1px); box-shadow: 0 4px 20px rgba(200,168,75,0.2); }
+.login-hint { color: var(--text2); font-size: 13px; margin-top: 16px; }
+
+/* ─ CIV SELECT ─ */
+.civ-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 20px; position: relative; overflow: hidden; }
+.civ-bg { position: fixed; inset: 0; background: radial-gradient(ellipse at center, #151b30 0%, #0a0b0f 70%); z-index: 0; }
+.civ-title { font-family: var(--font-title); font-size: 32px; color: var(--accent); letter-spacing: 3px; position: relative; z-index: 1; }
+.civ-sub { color: var(--text2); margin: 12px 0 32px; position: relative; z-index: 1; }
+.civ-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 20px; max-width: 700px; position: relative; z-index: 1; }
+@media(max-width:600px){.civ-grid{grid-template-columns:1fr;}}
+.civ-card {
+  padding: 28px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 4px; text-align: center; transition: all 0.3s;
+  border-top: 3px solid var(--accent);
+}
+.civ-card:hover { transform: translateY(-4px); border-color: var(--accent); box-shadow: 0 12px 40px rgba(0,0,0,0.4); }
+.civ-name { font-family: var(--font-body); font-size: 18px; color: var(--accent); margin-bottom: 8px; }
+.civ-bonus { color: var(--text2); font-size: 14px; margin-bottom: 16px; }
+.btn-select-civ { padding: 10px 24px; background: transparent; border: 1px solid var(--accent); color: var(--accent); font-family: var(--font-body); cursor: pointer; border-radius: 2px; letter-spacing: 1px; transition: all 0.2s; }
+.btn-select-civ:hover { background: var(--accent); color: var(--bg); }
+
+/* ─ GAME LAYOUT ─ */
+.game-layout { display: flex; flex-direction: column; min-height: 100vh; }
+
+/* TOPBAR */
+.topbar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--bg2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.topbar-left { flex: 0 0 auto; }
+.topbar-center { flex: 1; display: flex; justify-content: center; }
+.topbar-right { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.nation-info { display: flex; align-items: center; gap: 10px; }
+.avatar { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--border); }
+.nation-name { font-family: var(--font-body); font-size: 14px; color: var(--accent); font-weight: 600; }
+.nation-civ { font-size: 11px; }
+.btn-icon { background: none; border: none; cursor: pointer; font-size: 14px; opacity: 0.6; transition: opacity 0.2s; }
+.btn-icon:hover { opacity: 1; }
+.server-tabs { display: flex; gap: 4px; }
+.stab { padding: 6px 14px; background: var(--surface); border: 1px solid var(--border); color: var(--text2); font-size: 12px; cursor: pointer; border-radius: 2px; font-family: var(--font-body); transition: all 0.2s; }
+.stab.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.stat-pill { padding: 4px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; font-size: 12px; color: var(--text2); white-space: nowrap; }
+.stat-pill span { color: var(--text); font-weight: 600; }
+.record { color: var(--accent); }
+.btn-logout { padding: 6px 10px; background: rgba(230,57,70,0.1); border: 1px solid rgba(230,57,70,0.3); color: var(--red); cursor: pointer; border-radius: 2px; font-size: 16px; transition: all 0.2s; }
+.btn-logout:hover { background: rgba(230,57,70,0.3); }
+
+/* RES BAR */
+.res-bar { display: flex; gap: 0; background: var(--bg3); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.res-item { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-right: 1px solid var(--border); min-width: 90px; }
+.res-icon { font-size: 18px; }
+.res-val { font-size: 13px; font-weight: 600; color: var(--accent); font-family: var(--font-body); }
+.res-name { font-size: 10px; color: var(--text2); }
+
+/* MAIN NAV */
+.main-nav { display: flex; gap: 0; background: var(--surface); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.nav-btn { padding: 12px 20px; background: none; border: none; border-bottom: 3px solid transparent; color: var(--text2); cursor: pointer; font-family: var(--font-body); font-size: 13px; letter-spacing: 0.5px; transition: all 0.2s; white-space: nowrap; }
+.nav-btn:hover { color: var(--text); background: rgba(200,168,75,0.05); }
+.nav-btn.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(200,168,75,0.08); }
+
+/* TAB CONTENT */
+.tab-content { flex: 1; padding: 20px; overflow-y: auto; }
+
+/* ─ OVERVIEW ─ */
+.overview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px,1fr)); gap: 16px; }
+.ov-card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 20px; }
+.ov-card h3 { font-family: var(--font-body); font-size: 14px; color: var(--accent); margin-bottom: 14px; letter-spacing: 1px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.nation-card { border-top: 3px solid var(--accent); }
+.civ-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 12px; margin-bottom: 10px; }
+.ov-stats { display: flex; gap: 12px; margin-top: 14px; }
+.ov-stats > div { flex: 1; text-align: center; padding: 10px; background: var(--bg3); border-radius: 4px; }
+.ov-stats span { display: block; font-size: 20px; } .ov-stats b { display: block; font-size: 16px; color: var(--accent); font-family: var(--font-body); } .ov-stats small { font-size: 10px; color: var(--text2); }
+.res-grid-ov { display: flex; flex-direction: column; gap: 8px; }
+.res-row-ov { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: 8px; font-size: 13px; }
+.res-bar-bg { height: 4px; background: var(--bg3); border-radius: 2px; overflow: hidden; }
+.res-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 2px; transition: width 0.5s; }
+.res-row-ov b { text-align: right; font-family: var(--font-body); font-size: 12px; color: var(--accent); }
+.indices { display: flex; flex-direction: column; gap: 8px; }
+.index-item { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 10px; background: var(--bg3); border-radius: 3px; }
+.index-item b { color: var(--accent); font-family: var(--font-body); }
+.farming-card { border-left: 3px solid var(--green); }
+.farming-status { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+.fz-icon { font-size: 36px; }
+.tips { padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
+.tips li { font-size: 13px; color: var(--text2); }
+
+/* ─ FARM ─ */
+.section-title { font-family: var(--font-title); font-size: 20px; color: var(--accent); margin-bottom: 20px; letter-spacing: 2px; }
+.farm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px,1fr)); gap: 16px; }
+.farm-card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 20px; transition: all 0.2s; }
+.farm-card.active { border-color: var(--green); box-shadow: 0 0 20px rgba(6,214,160,0.1); }
+.fz-top { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+.fz-icon-big { font-size: 40px; }
+.fz-name { font-family: var(--font-body); font-size: 14px; color: var(--text); margin-bottom: 4px; }
+.fz-rate { font-size: 13px; color: var(--green); }
+.fz-bonus { font-size: 12px; color: var(--accent); }
+.troop-input-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; color: var(--text2); }
+.troop-input { padding: 6px 10px; background: var(--bg3); border: 1px solid var(--border); color: var(--text); width: 80px; border-radius: 2px; font-size: 13px; }
+.btn-farm { width: 100%; padding: 10px; background: rgba(6,214,160,0.1); border: 1px solid rgba(6,214,160,0.4); color: var(--green); cursor: pointer; border-radius: 2px; font-family: var(--font-body); letter-spacing: 0.5px; transition: all 0.2s; }
+.btn-farm:hover:not(:disabled) { background: rgba(6,214,160,0.25); }
+.btn-farm:disabled { opacity: 0.4; cursor: not-allowed; }
+.farming-badge { padding: 8px; background: rgba(6,214,160,0.1); border: 1px solid rgba(6,214,160,0.3); border-radius: 3px; font-size: 13px; color: var(--green); margin-bottom: 10px; text-align: center; }
+.btn-recall { width: 100%; padding: 10px; background: rgba(200,168,75,0.1); border: 1px solid rgba(200,168,75,0.4); color: var(--accent); cursor: pointer; border-radius: 2px; font-family: var(--font-body); transition: all 0.2s; }
+.btn-recall:hover { background: rgba(200,168,75,0.25); }
+
+/* ─ BUILD ─ */
+.build-cat-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.cat-tab { padding: 8px 16px; background: var(--surface); border: 1px solid var(--border); color: var(--text2); cursor: pointer; border-radius: 2px; font-size: 13px; transition: all 0.2s; }
+.cat-tab.active { background: rgba(200,168,75,0.15); border-color: var(--accent); color: var(--accent); }
+.build-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px,1fr)); gap: 12px; }
+.build-card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 16px; display: flex; align-items: center; gap: 14px; transition: all 0.2s; }
+.build-card:hover:not(.locked) { border-color: var(--accent); }
+.build-card.locked { opacity: 0.55; }
+.build-icon { font-size: 32px; flex-shrink: 0; }
+.build-info { flex: 1; min-width: 0; }
+.build-name { font-family: var(--font-body); font-size: 13px; color: var(--text); margin-bottom: 4px; }
+.build-count { background: var(--accent); color: var(--bg); padding: 1px 6px; border-radius: 10px; font-size: 11px; }
+.build-effect { font-size: 12px; color: var(--green); margin-bottom: 6px; }
+.build-cost { display: flex; gap: 6px; flex-wrap: wrap; }
+.build-cost span { font-size: 11px; padding: 2px 6px; border-radius: 2px; }
+.cost-ok { background: rgba(6,214,160,0.1); color: var(--green); }
+.cost-lack { background: rgba(230,57,70,0.1); color: var(--red); }
+.btn-build { padding: 8px 14px; background: rgba(200,168,75,0.1); border: 1px solid rgba(200,168,75,0.4); color: var(--accent); cursor: pointer; border-radius: 2px; font-size: 12px; white-space: nowrap; flex-shrink: 0; transition: all 0.2s; }
+.btn-build:hover:not(:disabled) { background: rgba(200,168,75,0.25); }
+.btn-build:disabled { opacity: 0.4; cursor: not-allowed; background: rgba(230,57,70,0.05); border-color: rgba(230,57,70,0.2); color: var(--red); }
+
+/* ─ MILITARY ─ */
+.mil-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px,1fr)); gap: 10px; margin-bottom: 24px; }
+.mil-stat { padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; font-size: 14px; color: var(--text2); }
+.mil-stat b { color: var(--accent); font-family: var(--font-body); }
+.recruit-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 20px; margin-bottom: 20px; }
+.recruit-panel h3 { font-family: var(--font-body); font-size: 15px; color: var(--accent); margin-bottom: 10px; }
+.recruit-row { display: flex; gap: 10px; align-items: center; margin: 12px 0 8px; }
+.cost-preview { font-size: 13px; color: var(--text2); }
+.army-buildings { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 20px; }
+.army-buildings h3 { font-family: var(--font-body); font-size: 15px; color: var(--accent); margin-bottom: 12px; }
+.army-blist { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px,1fr)); gap: 8px; }
+.ab-item { padding: 8px 12px; background: var(--bg3); border-radius: 3px; font-size: 13px; }
+.ab-item b { color: var(--accent); }
+
+/* ─ WORLD ─ */
+.players-list { display: flex; flex-direction: column; gap: 10px; }
+.player-card { display: flex; align-items: center; gap: 14px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; transition: all 0.2s; }
+.player-card.me { border-left: 3px solid var(--accent); }
+.player-card:hover { border-color: rgba(200,168,75,0.4); }
+.p-avatar { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--border); }
+.p-info { flex: 1; }
+.p-name { font-family: var(--font-body); font-size: 15px; color: var(--text); }
+.p-civ { font-size: 13px; margin: 2px 0; }
+.p-stats { font-size: 12px; color: var(--text2); }
+.btn-attack { padding: 10px 18px; background: rgba(230,57,70,0.1); border: 1px solid rgba(230,57,70,0.4); color: var(--red); cursor: pointer; border-radius: 2px; font-family: var(--font-body); font-size: 13px; transition: all 0.2s; white-space: nowrap; }
+.btn-attack:hover { background: rgba(230,57,70,0.25); }
+.loading { padding: 40px; text-align: center; color: var(--text2); }
+
+/* ─ BUTTONS ─ */
+.btn-primary { padding: 10px 24px; background: var(--accent); border: none; color: var(--bg); cursor: pointer; font-family: var(--font-body); font-size: 14px; border-radius: 2px; letter-spacing: 1px; transition: all 0.2s; }
+.btn-primary:hover { background: var(--accent2); }
+.btn-secondary { padding: 10px 24px; background: var(--surface2); border: 1px solid var(--border); color: var(--text); cursor: pointer; font-family: var(--font-body); font-size: 14px; border-radius: 2px; transition: all 0.2s; }
+.btn-danger { padding: 10px 24px; background: rgba(230,57,70,0.15); border: 1px solid rgba(230,57,70,0.5); color: var(--red); cursor: pointer; font-family: var(--font-body); font-size: 14px; border-radius: 2px; transition: all 0.2s; }
+.btn-danger:hover { background: rgba(230,57,70,0.3); }
+
+/* ─ MODALS ─ */
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal-overlay.hidden { display: none; }
+.modal-box { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 32px; max-width: 440px; width: 90%; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
+.modal-box p { color: var(--text2); margin-bottom: 20px; line-height: 1.6; }
+.combat-box { background: var(--bg2); }
+.combat-confirm .combat-icon { font-size: 52px; margin-bottom: 12px; }
+.combat-confirm h3 { font-family: var(--font-body); font-size: 18px; color: var(--accent); margin-bottom: 12px; }
+.combat-confirm p { font-size: 14px; }
+.combat-btns { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }
+.combat-result .result-icon { font-size: 60px; margin-bottom: 12px; }
+.combat-result.win h3 { color: var(--gold); }
+.combat-result.lose h3 { color: var(--red); }
+.combat-result h3 { font-family: var(--font-body); font-size: 18px; margin-bottom: 12px; }
+.stolen-res { background: rgba(6,214,160,0.1); border: 1px solid rgba(6,214,160,0.2); border-radius: 4px; padding: 12px; margin: 10px 0; }
+.stolen-res p { margin-bottom: 8px; font-size: 13px; color: var(--text2); }
+.stolen-res span { display: inline-block; margin: 2px; padding: 3px 8px; background: rgba(6,214,160,0.15); border-radius: 3px; color: var(--green); font-size: 13px; }
+.combat-result .btn-primary { margin-top: 16px; }
+
+@media(max-width:768px) {
+  .topbar { padding: 6px 10px; gap: 8px; }
+  .topbar-center { flex: 100%; order: 3; }
+  .tab-content { padding: 12px; }
+  .section-title { font-size: 16px; }
+  .res-item { padding: 6px 10px; min-width: 70px; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:#666;font-family:serif;">
+    Đang khởi tạo...
+  </div>
+</div>
+</body>
+</html>
